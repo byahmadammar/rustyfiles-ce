@@ -76,7 +76,15 @@ pub fn set(name: &str) {
         return;
     }
     let one_name = is_safe_theme_name(name);
-    let theme = one_name.then(|| dir().map(|d| load(&d.join(name), name))).flatten().map(Arc::new);
+    let theme = one_name
+        .then(|| {
+            dir()
+                .map(|d| d.join(name))
+                .filter(|p| rf_win::drives::validate_local_disk_path(&p.to_string_lossy()).is_ok())
+                .map(|p| load(&p, name))
+        })
+        .flatten()
+        .map(Arc::new);
     if let Ok(mut c) = CURRENT.write() {
         *c = theme;
     }

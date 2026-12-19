@@ -133,36 +133,52 @@ pub fn contains_remote_path(s: &str) -> bool {
 }
 
 /// An exported file read back: the settings text with this PC's profile put in, and the Open / Save dialog choice when the file has
-/// one (files exported before 1.0.5 do not). Rejects UNC/remote paths in program/theme/path keys to prevent credential leaks.
+/// one. Rejects UNC/remote/`DRIVE_REMOTE` paths in program/theme/path keys BOTH before and after `%USERPROFILE%` expansion (Codex A14).
 pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), String> {
-    let mut t: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
-    for key in PROGRAM_KEYS {
-        if let Some(val) = t.get(*key) {
-            let mut found = None;
-            fn scan(v: &toml::Value, found: &mut Option<String>) {
-                if found.is_some() {
-                    return;
+    fn check_program_keys(tbl: &toml::Table, post_expansion: bool) -> Result<(), String> {
+        for key in PROGRAM_KEYS {
+            if let Some(val) = tbl.get(*key) {
+                let mut found = None;
+                fn scan(v: &toml::Value, found: &mut Option<String>, post_expansion: bool) {
+                    if found.is_some() {
+                        return;
+                    }
+                    match v {
+                        toml::Value::String(s) => {
+                            let t = s.trim();
+                            if contains_remote_path(t) {
+                                *found = Some(t.to_string());
+                            } else if post_expansion
+                                && (t.len() >= 2 && t.as_bytes()[0].is_ascii_alphabetic() && t.as_bytes()[1] == b':')
+                                && let Err(e) = rf_win::drives::validate_local_disk_path(t)
+                            {
+                                *found = Some(format!("{t} ({e})"));
+                            }
+                        }
+                        toml::Value::Array(a) => a.iter().for_each(|x| scan(x, found, post_expansion)),
+                        toml::Value::Table(sub) => sub.values().for_each(|x| scan(x, found, post_expansion)),
+                        _ => {}
+                    }
                 }
-                match v {
-                    toml::Value::String(s) if contains_remote_path(s) => *found = Some(s.clone()),
-                    toml::Value::Array(a) => a.iter().for_each(|x| scan(x, found)),
-                    toml::Value::Table(tbl) => tbl.values().for_each(|x| scan(x, found)),
-                    _ => {}
+                scan(val, &mut found, post_expansion);
+                if let Some(bad) = found {
+                    return Err(format!("Blocked remote/UNC path in imported setting '{key}': {bad}"));
                 }
-            }
-            scan(val, &mut found);
-            if let Some(bad) = found {
-                return Err(format!("Blocked remote/UNC path in imported setting '{key}': {bad}"));
             }
         }
+        Ok(())
     }
+    let mut t: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+    check_program_keys(&t, false)?;
     let dialogs = t.remove(DIALOGS_KEY).and_then(|v| v.as_bool());
     for k in PRIVATE_KEYS {
         t.remove(*k);
     }
     let mut v = toml::Value::Table(t);
     map_strings(&mut v, &|s| from_portable(s, profile));
-    // (a file that cannot be written back is an error the user hears about and not an empty text that imports as defaults: issue 2635)
+    if let toml::Value::Table(ref expanded) = v {
+        check_program_keys(expanded, true)?;
+    }
     Ok((toml::to_string(&v).map_err(|e| e.to_string())?, dialogs))
 }
 
@@ -179,23 +195,26 @@ pub fn profile() -> String {
 /// place without a word (issue 2635).
 pub fn apply_import(text: String, dialogs: Option<bool>, take_programs: bool, cx: &mut gpui_kit::App) -> bool {
     let classes = rf_win::dialog_reg::CLASSES;
-    // the file's Open / Save dialog choice, when it has one (issue 432); switching them on only when the programs were taken
-    if let Some(want) = dialogs
-        && want != rf_win::dialog_reg::is_enabled(classes)
-        && (!want || take_programs)
-    {
-        let r = crate::set_file_dialogs(want);
-        if let Err(e) = r {
-            log::warn!("import: Open / Save dialogs: {e:#}");
-        }
-        crate::FILE_DIALOGS.store(rf_win::dialog_reg::is_enabled(classes), std::sync::atomic::Ordering::Relaxed);
-    }
     match crate::settings::Settings::parse_lenient_pub(&text) {
         Err(e) => {
             log::warn!("import settings: the file could not be read as settings: {e}");
             false
         }
         Ok(new) => {
+            // Auto-snapshot current configuration BEFORE applying an import (Codex A10).
+            if let Err(e) = crate::backups::snapshot_now("pre-import") {
+                log::warn!("import settings: pre-import snapshot failed: {e}");
+            }
+            if let Some(want) = dialogs
+                && want != rf_win::dialog_reg::is_enabled(classes)
+                && (!want || take_programs)
+            {
+                let r = crate::set_file_dialogs(want);
+                if let Err(e) = r {
+                    log::warn!("import: Open / Save dialogs: {e:#}");
+                }
+                crate::FILE_DIALOGS.store(rf_win::dialog_reg::is_enabled(classes), std::sync::atomic::Ordering::Relaxed);
+            }
             crate::settings::update(cx, |s| {
                 let old = s.clone();
                 *s = new;

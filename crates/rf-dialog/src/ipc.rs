@@ -235,21 +235,27 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         use windows::Win32::Foundation::{HLOCAL, LocalFree};
         use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
         use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-        let mut sd = PSECURITY_DESCRIPTOR::default();
-        let sd_ok = if let Some(sid) = current_user_sid() {
-            let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None).is_ok()
-        } else {
-            false
+        // Fail closed (Codex A12): never create a named pipe with a default (`None`) DACL.
+        let Some(sid) = current_user_sid().filter(|s| s.starts_with("S-1-")) else {
+            crate::log("pick: aborted named pipe creation — current user SID unavailable");
+            return None;
         };
-        let sd_guard = sd_ok.then_some(sd.0);
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None).is_err()
+            || sd.0.is_null()
+        {
+            crate::log("pick: aborted named pipe creation — SDDL conversion failed");
+            return None;
+        }
+        let sd_ptr = sd.0;
         let attrs = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: sd.0,
+            lpSecurityDescriptor: sd_ptr,
             bInheritHandle: false.into(),
         };
         let pipe = Handle(
-            // (the first and only instance of the name, current-user DACL, and not from another PC)
+            // (the first and only instance of the name, strict current-user DACL, and not from another PC)
             CreateNamedPipeW(
                 &HSTRING::from(name.as_str()),
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -258,12 +264,10 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
                 64 << 10,
                 64 << 10,
                 0,
-                sd_ok.then_some(&attrs),
+                Some(&attrs),
             ),
         );
-        if let Some(p) = sd_guard {
-            let _ = LocalFree(Some(HLOCAL(p)));
-        }
+        let _ = LocalFree(Some(HLOCAL(sd_ptr)));
         if pipe.0.is_invalid() {
             return None;
         }

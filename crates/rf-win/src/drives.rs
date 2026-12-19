@@ -665,3 +665,96 @@ mod seek_tests {
         assert_eq!(super::seek_penalty(std::path::Path::new(r"\\server\share")), None);
     }
 }
+
+/// Validates that `raw` resolves strictly to a local fixed or removable disk volume (Codex A14).
+/// Rejects UNC (`\\`, `//`, `\\?\UNC\`, `\??\UNC\`, `\\.\UNC\`), `file:`, `http:`, `https:`,
+/// WebDAV (`@SSL`, `DavWWWRoot`), `DRIVE_REMOTE` (`4`), `DRIVE_UNKNOWN`, `DRIVE_NO_ROOT_DIR`,
+/// and any existing symlink/junction whose canonical path resolves to a UNC share.
+pub fn validate_local_disk_path_with(
+    raw: &str,
+    drive_type_of_root: impl FnOnce(&std::path::Path) -> u32,
+) -> Result<std::path::PathBuf, String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return Err("empty local path rejected".into());
+    }
+    let lower = t.to_ascii_lowercase();
+    if t.starts_with(r"\\")
+        || t.starts_with("//")
+        || lower.starts_with(r"\??\unc\")
+        || lower.starts_with(r"\\?\unc\")
+        || lower.starts_with(r"\\.\unc\")
+        || lower.starts_with("file:")
+        || lower.starts_with("http:")
+        || lower.starts_with("https:")
+        || lower.contains("@ssl")
+        || lower.contains("davwwwroot")
+    {
+        return Err(format!("Blocked remote/UNC/network path: {t}"));
+    }
+    let path = std::path::PathBuf::from(t);
+    let resolved = if path.exists() {
+        let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let canon_lower = canon.to_string_lossy().to_ascii_lowercase();
+        if canon_lower.starts_with(r"\\?\unc\")
+            || canon_lower.starts_with(r"\\")
+            || canon_lower.contains("@ssl")
+            || canon_lower.contains("davwwwroot")
+        {
+            return Err(format!("Blocked symlink/junction resolving to remote path: {t}"));
+        }
+        canon
+    } else {
+        path
+    };
+    let s = resolved.to_string_lossy();
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    let bytes = stripped.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return Err(format!("Path does not reside on a local drive letter: {t}"));
+    }
+    let root_str = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
+    let dtype = drive_type_of_root(std::path::Path::new(&root_str));
+    // DRIVE_REMOVABLE = 2, DRIVE_FIXED = 3, DRIVE_REMOTE = 4
+    if dtype != 2 && dtype != 3 {
+        return Err(format!("Blocked non-local volume type ({dtype}) for path: {t}"));
+    }
+    Ok(resolved)
+}
+
+/// Live Windows implementation of [`validate_local_disk_path_with`] querying `GetDriveTypeW`.
+pub fn validate_local_disk_path(raw: &str) -> Result<std::path::PathBuf, String> {
+    validate_local_disk_path_with(raw, |root| {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+        use windows::core::PCWSTR;
+        let w: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }
+    })
+}
+
+#[cfg(test)]
+mod local_guard_tests {
+    use super::*;
+
+    #[test]
+    fn a14_validate_local_disk_path_blocks_unc_webdav_and_drive_remote() {
+        for bad in [
+            r"\\server\share\a.exe",
+            "//server/share/a.exe",
+            r"\\?\UNC\server\share\a.exe",
+            r"\??\UNC\server\share\a.exe",
+            "file://server/share/a.png",
+            "https://evil.example/addon.json",
+            r"C:\webdav@SSL\DavWWWRoot\x",
+        ] {
+            assert!(validate_local_disk_path_with(bad, |_| 3).is_err(), "must reject {bad}");
+        }
+        // DRIVE_REMOTE (4) and DRIVE_UNKNOWN (0) mapped drive letters MUST be rejected!
+        assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 4).is_err());
+        assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 0).is_err());
+        // DRIVE_FIXED (3) and DRIVE_REMOVABLE (2) are allowed.
+        assert!(validate_local_disk_path_with(r"C:\Tools\git.exe", |_| 3).is_ok());
+        assert!(validate_local_disk_path_with(r"D:\Portable\tool.exe", |_| 2).is_ok());
+    }
+}

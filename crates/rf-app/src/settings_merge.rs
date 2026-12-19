@@ -195,8 +195,11 @@ pub fn save_with(path: &Path, baseline: &Table, mine: &Table) -> Saved {
         }
     };
     if replaced {
-        log::warn!("settings: the file cannot be understood; it is set aside and this process's settings are written");
-        rf_core::backup_corrupt(path);
+        log::warn!("settings: the file cannot be understood; backing it up before replacing");
+        if let Err(e) = rf_core::backup_corrupt_checked(path) {
+            log::error!("settings save ABORTED: failed backing up corrupt file '{}': {e}", path.display());
+            return Saved::Failed;
+        }
     }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

@@ -373,9 +373,112 @@ pub struct ManualReleaseCheck {
     pub settings_backup: Option<std::path::PathBuf>,
 }
 
+/// Strict RFC SemVer 2.0.0 version parser/comparator (Codex A15: zero `Cargo.lock` changes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CeSemVer {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub prerelease: Vec<String>,
+}
+
+impl CeSemVer {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let mut s = raw.trim();
+        if let Some(rest) = s.strip_prefix("ce-") {
+            s = rest;
+        }
+        if let Some(rest) = s.strip_prefix('v').or_else(|| s.strip_prefix('V')) {
+            s = rest;
+        }
+        // Strip optional build metadata (`+...`) per SemVer 2.0.0 §10.
+        let s = s.split('+').next().unwrap_or(s);
+        let (core, pre) = match s.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (s, None),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(format!("invalid SemVer tag: '{raw}'"));
+        }
+        let major = parts[0].parse::<u64>().map_err(|_| format!("invalid major version: '{raw}'"))?;
+        let minor = parts[1].parse::<u64>().map_err(|_| format!("invalid minor version: '{raw}'"))?;
+        let patch = parts[2].parse::<u64>().map_err(|_| format!("invalid patch version: '{raw}'"))?;
+        let prerelease = match pre {
+            None => Vec::new(),
+            Some(p) if p.is_empty() => return Err(format!("empty prerelease identifier in '{raw}'")),
+            Some(p) => {
+                let ids: Vec<String> = p.split('.').map(str::to_string).collect();
+                if ids.iter().any(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+                    return Err(format!("invalid prerelease identifier in '{raw}'"));
+                }
+                ids
+            }
+        };
+        Ok(Self { major, minor, patch, prerelease })
+    }
+
+    pub fn is_prerelease(&self) -> bool {
+        !self.prerelease.is_empty()
+    }
+}
+
+impl Ord for CeSemVer {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch)) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+        match (self.prerelease.is_empty(), other.prerelease.is_empty()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => {
+                for (a, b) in self.prerelease.iter().zip(other.prerelease.iter()) {
+                    let a_num = a.parse::<u64>().ok();
+                    let b_num = b.parse::<u64>().ok();
+                    let ord = match (a_num, b_num) {
+                        (Some(x), Some(y)) => x.cmp(&y),
+                        (Some(_), None) => Ordering::Less,
+                        (None, Some(_)) => Ordering::Greater,
+                        (None, None) => a.cmp(b),
+                    };
+                    if ord != Ordering::Equal {
+                        return ord;
+                    }
+                }
+                self.prerelease.len().cmp(&other.prerelease.len())
+            }
+        }
+    }
+}
+
+impl PartialOrd for CeSemVer {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Evaluates whether `candidate_tag` is strictly newer than `current_version` under SemVer 2.0.0
+/// and channel filtering (`allow_prerelease = false` skips beta/rc tags).
+pub fn evaluate_ce_release_tag(
+    current_version: &str,
+    candidate_tag: &str,
+    allow_prerelease: bool,
+) -> Result<bool, String> {
+    let cur = CeSemVer::parse(current_version)?;
+    let cand = CeSemVer::parse(candidate_tag)?;
+    if cand.is_prerelease() && !allow_prerelease {
+        return Ok(false);
+    }
+    Ok(cand > cur)
+}
+
 /// Performs an opt-in manual release check against GitHub Releases for `byahmadammar/rustyfiles-ce`,
-/// taking a rolling snapshot of `settings.toml` first. Never downloads or installs unsigned binaries.
-pub fn check_ce_release_manual() -> Result<ManualReleaseCheck, String> {
+/// taking a rolling snapshot of `settings.toml` first. Uses strict SemVer 2.0.0 ordering (`>`),
+/// never downloads or installs unsigned binaries.
+pub fn check_ce_release_manual_for_channel(allow_prerelease: bool) -> Result<ManualReleaseCheck, String> {
     let settings_backup = crate::backups::snapshot_now("pre-update-check").ok().flatten();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
@@ -408,9 +511,12 @@ pub fn check_ce_release_manual() -> Result<ManualReleaseCheck, String> {
         .unwrap_or(CE_RELEASES_PAGE_URL)
         .to_string();
     let current = env!("CARGO_PKG_VERSION");
-    let latest_norm = latest_tag.trim_start_matches('v').trim_start_matches("ce-");
-    let is_newer = !latest_norm.is_empty() && latest_norm != current;
+    let is_newer = evaluate_ce_release_tag(current, &latest_tag, allow_prerelease)?;
     Ok(ManualReleaseCheck { latest_tag, release_url, is_newer, settings_backup })
+}
+
+pub fn check_ce_release_manual() -> Result<ManualReleaseCheck, String> {
+    check_ce_release_manual_for_channel(false)
 }
 
 /// Runs the opt-in manual CE release check and updates the UI state without ever downloading or installing unsigned binaries.
@@ -2106,5 +2212,25 @@ mod waiting_tests {
         // the local packages' names ("-local.N") and a leading v
         assert!(newer_than_waiting("v1.1.6", "1.1.5-local.4"));
         assert!(!newer_than_waiting("1.1.5-local.3", "1.1.5-local.4"));
+    }
+
+    #[test]
+    fn a15_ce_semver_ordering_channel_filter_and_invalid_tags() {
+        use super::evaluate_ce_release_tag;
+        // Older / equal / newer
+        assert!(!evaluate_ce_release_tag("1.3.0", "ce-1.2.9", false).unwrap());
+        assert!(!evaluate_ce_release_tag("1.3.0", "ce-v1.3.0", false).unwrap());
+        assert!(evaluate_ce_release_tag("1.3.0", "ce-1.3.1", false).unwrap());
+        assert!(evaluate_ce_release_tag("1.3.0", "v1.4.0+build.5", false).unwrap());
+        // Stable vs prerelease & numeric beta comparison
+        assert!(evaluate_ce_release_tag("1.3.0-beta.1", "ce-1.3.0", false).unwrap());
+        assert!(!evaluate_ce_release_tag("1.3.0", "ce-1.3.1-beta.1", false).unwrap());
+        assert!(evaluate_ce_release_tag("1.3.0", "ce-1.3.1-beta.1", true).unwrap());
+        assert!(evaluate_ce_release_tag("1.3.1-beta.2", "ce-1.3.1-beta.10", true).unwrap());
+        assert!(!evaluate_ce_release_tag("1.3.1-beta.10", "ce-1.3.1-beta.2", true).unwrap());
+        // Malformed tags fail with Err
+        for bad in ["", "nightly", "1.3", "ce-v1.x.0", "1.3.0-"] {
+            assert!(evaluate_ce_release_tag("1.3.0", bad, true).is_err(), "must reject {bad:?}");
+        }
     }
 }

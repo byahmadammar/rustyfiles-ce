@@ -81,8 +81,20 @@ pub(crate) fn load_from(path: &Path) -> Vec<Bookmark> {
 }
 
 /// Atomically writes bookmarks to `path` via a unique temp file + rename.
+/// Fail-closed (Codex A11): if an existing `bookmarks.json` on disk is corrupt/unparseable, backs it
+/// up via `backup_corrupt_checked` first and aborts the save if that backup fails.
 pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if path.is_file() {
+        let existing_corrupt = match rf_core::read_config(path) {
+            Ok(txt) => serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err(),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
+            Err(_) => false,
+        };
+        if existing_corrupt {
+            rf_core::backup_corrupt_checked(path)?;
+        }
+    }
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -335,7 +347,10 @@ mod tests {
     /// A real bookmark file, when `BOOKMARKS_FILE` names one (a browser's export).
     #[test]
     fn reads_a_real_file() {
-        let Some(path) = std::env::var_os("BOOKMARKS_FILE") else { return };
+        let Some(path) = std::env::var_os("BOOKMARKS_FILE") else {
+            eprintln!("[SKIPPED_ENV_FIXTURE: BOOKMARKS_FILE not set]");
+            return;
+        };
         let text = std::fs::read_to_string(path).unwrap();
         let items = parse_html(text.trim_start_matches('\u{feff}'));
         for b in &items {
@@ -343,6 +358,20 @@ mod tests {
         }
         assert!(!items.is_empty());
         assert_eq!(parse_html(&to_html(&items)), items);
+    }
+
+    #[test]
+    fn a03_reads_self_contained_bookmarks_html_file() {
+        let dir = std::env::temp_dir().join(format!("rf-bookmarks-html-a03-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bookmarks_export.html");
+        std::fs::write(&path, SAMPLE).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let items = parse_html(text.trim_start_matches('\u{feff}'));
+        assert!(!items.is_empty());
+        assert_eq!(parse_html(&to_html(&items)), items);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -368,6 +397,22 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".bozuk-"))
             .collect();
         assert_eq!(backups.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a11_save_aborts_if_corrupt_bookmarks_backup_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("rf-bookmarks-a11-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bookmarks.json");
+        std::fs::write(&path, "{CORRUPT-DATA").unwrap();
+        // Hold without FILE_SHARE_DELETE so rename/backup MUST fail.
+        let _lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+        assert!(super::save_to(&path, &[]).is_err(), "save must abort when corrupt backup fails");
+        drop(_lock);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{CORRUPT-DATA}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

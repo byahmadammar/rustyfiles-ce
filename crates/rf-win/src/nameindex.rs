@@ -2201,6 +2201,78 @@ mod tests {
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn a11_rfidx_loads_valid_v1_v2_and_v3_formats() {
+        let root = std::env::temp_dir().join(format!("rf-idx-v123-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root_bytes = root.to_string_lossy().into_owned().into_bytes();
+
+        // v1 binary fixture: MAGIC_V1 + root_len + root + n(2) + nl(len("a.txt")) + entries + names
+        let v1_file = root.join("v1.rfidx");
+        let mut b1 = Vec::new();
+        b1.extend_from_slice(Index::MAGIC_V1);
+        b1.extend_from_slice(&(root_bytes.len() as u32).to_le_bytes());
+        b1.extend_from_slice(&root_bytes);
+        b1.extend_from_slice(&2u64.to_le_bytes()); // n = 2 (root + 1 file)
+        let fname = b"a.txt";
+        b1.extend_from_slice(&(fname.len() as u64).to_le_bytes());
+        // entry 0 (root): parent=NONE, name_off=0, name_len=0, flags=DIR
+        b1.extend_from_slice(&NONE.to_le_bytes());
+        b1.extend_from_slice(&0u32.to_le_bytes());
+        b1.extend_from_slice(&0u16.to_le_bytes());
+        b1.push(DIR);
+        // entry 1 ("a.txt"): parent=0, name_off=0, name_len=5, flags=0
+        b1.extend_from_slice(&0u32.to_le_bytes());
+        b1.extend_from_slice(&0u32.to_le_bytes());
+        b1.extend_from_slice(&(fname.len() as u16).to_le_bytes());
+        b1.push(0u8);
+        b1.extend_from_slice(fname);
+        std::fs::write(&v1_file, &b1).unwrap();
+        let ix1 = Index::load(&v1_file).expect("valid v1 .rfidx must load");
+        assert_eq!(ix1.live(), 1);
+
+        // v2 binary fixture: MAGIC (v2) + root + n=2, k=2 ("", "a.txt") + arrays + jid/jnext
+        let v2_file = root.join("v2.rfidx");
+        let mut b2 = Vec::new();
+        b2.extend_from_slice(Index::MAGIC);
+        b2.extend_from_slice(&(root_bytes.len() as u32).to_le_bytes());
+        b2.extend_from_slice(&root_bytes);
+        b2.extend_from_slice(&2u64.to_le_bytes()); // n
+        b2.extend_from_slice(&2u64.to_le_bytes()); // k
+        b2.extend_from_slice(&(fname.len() as u64).to_le_bytes()); // pl
+        // parent[2]
+        b2.extend_from_slice(&NONE.to_le_bytes());
+        b2.extend_from_slice(&0u32.to_le_bytes());
+        // name_id[2]
+        b2.extend_from_slice(&0u32.to_le_bytes());
+        b2.extend_from_slice(&1u32.to_le_bytes());
+        // flags[2]
+        b2.push(DIR);
+        b2.push(0u8);
+        // off[k+1 = 3]
+        b2.extend_from_slice(&0u32.to_le_bytes());
+        b2.extend_from_slice(&0u32.to_le_bytes());
+        b2.extend_from_slice(&(fname.len() as u32).to_le_bytes());
+        // pool
+        b2.extend_from_slice(fname);
+        // jid + jnext
+        b2.extend_from_slice(&0u64.to_le_bytes());
+        b2.extend_from_slice(&(-1i64).to_le_bytes());
+        std::fs::write(&v2_file, &b2).unwrap();
+        let ix2 = Index::load(&v2_file).expect("valid v2 .rfidx must load");
+        assert_eq!(ix2.live(), 1);
+
+        // v3 binary fixture: round-trip save/load verified with CRC32
+        let v3_file = root.join("v3.rfidx");
+        ix2.save(&v3_file).unwrap();
+        assert_eq!(&std::fs::read(&v3_file).unwrap()[..8], Index::MAGIC_V3);
+        let ix3 = Index::load(&v3_file).expect("valid v3 .rfidx must load");
+        assert_eq!(ix3.live(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 impl Index {

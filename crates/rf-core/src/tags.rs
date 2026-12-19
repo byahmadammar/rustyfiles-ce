@@ -234,6 +234,17 @@ impl TagStore {
         static LOCK: parking_lot::Mutex<u64> = parking_lot::Mutex::new(0);
         let mut n = LOCK.lock();
         *n += 1;
+        // Fail-closed (Codex A11): back up any existing corrupt file before overwriting; abort if backup fails.
+        if path.is_file() {
+            let existing_corrupt = match crate::read_config(path) {
+                Ok(t) => serde_json::from_str::<TagStore>(t.trim_start_matches('\u{feff}')).is_err(),
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
+                Err(_) => false,
+            };
+            if existing_corrupt {
+                crate::backup_corrupt_checked(path)?;
+            }
+        }
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
         }

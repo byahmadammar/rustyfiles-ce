@@ -577,23 +577,39 @@ mod mft {
     }
 
     static START: Once = Once::new();
+    static MF_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// COM (multithreaded, on this thread) and Media Foundation (skipped cleanly on Windows N/KN without mfplat.dll).
-    fn startup() {
+    /// COM (multithreaded, on this thread) and Media Foundation (probes all 3 MF DLLs from System32
+    /// and verifies `MFStartup` succeeded; degrades cleanly on Windows N/KN per Codex A13).
+    fn startup() -> bool {
         START.call_once(|| unsafe {
             use windows::Win32::Foundation::FreeLibrary;
             use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-            if let Ok(h) = LoadLibraryExW(windows::core::w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
-                && !h.is_invalid()
-            {
-                let _ = FreeLibrary(h);
-                let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+            let mut all_present = true;
+            for dll in [
+                windows::core::w!("mfplat.dll"),
+                windows::core::w!("mf.dll"),
+                windows::core::w!("mfreadwrite.dll"),
+            ] {
+                match LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32) {
+                    Ok(h) if !h.is_invalid() => {
+                        let _ = FreeLibrary(h);
+                    }
+                    _ => {
+                        all_present = false;
+                        break;
+                    }
+                }
+            }
+            if all_present && MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok() {
+                MF_READY.store(true, std::sync::atomic::Ordering::Release);
             }
         });
         // an already initialised apartment of another kind is fine
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
+        MF_READY.load(std::sync::atomic::Ordering::Acquire)
     }
 
     fn subtype(c: MftCodec) -> GUID {
@@ -610,7 +626,9 @@ mod mft {
 
     /// Every decoder transform registered for the codec, best first.
     fn activates(c: MftCodec) -> Vec<IMFActivate> {
-        startup();
+        if !startup() {
+            return Vec::new();
+        }
         let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Audio, guidSubtype: subtype(c) };
         let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut n = 0u32;

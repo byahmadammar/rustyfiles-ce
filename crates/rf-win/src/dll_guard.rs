@@ -76,18 +76,25 @@ pub fn load_system(name: PCWSTR) -> Result<HMODULE> {
     unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
 }
 
-/// Checks once whether Windows Media Foundation (`mfplat.dll`) is available on this OS edition.
+/// Checks once whether all required Windows Media Foundation DLLs (`mfplat.dll`, `mf.dll`,
+/// `mfreadwrite.dll`) are available under `%SystemRoot%\System32` (Codex A13).
 /// Returns `false` on Windows N/KN editions lacking the Media Feature Pack so playback degrades gracefully.
 pub fn media_foundation_available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AVAILABLE.get_or_init(|| {
-        match load_system(windows::core::w!("mfplat.dll")) {
-            Ok(h) if !h.is_invalid() => {
-                let _ = unsafe { windows::Win32::Foundation::FreeLibrary(h) };
-                true
+        for dll in [
+            windows::core::w!("mfplat.dll"),
+            windows::core::w!("mf.dll"),
+            windows::core::w!("mfreadwrite.dll"),
+        ] {
+            match load_system(dll) {
+                Ok(h) if !h.is_invalid() => {
+                    let _ = unsafe { windows::Win32::Foundation::FreeLibrary(h) };
+                }
+                _ => return false,
             }
-            _ => false,
         }
+        true
     })
 }
 

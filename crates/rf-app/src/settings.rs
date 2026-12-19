@@ -3350,8 +3350,16 @@ impl Settings {
             if LAST_SAVED_HASH.load(std::sync::atomic::Ordering::Relaxed) == fp && p.is_file() {
                 return;
             }
-            crate::settings_merge::save_tracked(&BASELINE, &p, mine, || toml::Table::try_from(Settings::default()).unwrap_or_default());
-            LAST_SAVED_HASH.store(fp, std::sync::atomic::Ordering::Relaxed);
+            let saved = crate::settings_merge::save_tracked(&BASELINE, &p, mine, || toml::Table::try_from(Settings::default()).unwrap_or_default());
+            // Update dedup hash ONLY when the save actually succeeded or needed no write (Codex A11).
+            if matches!(
+                saved,
+                crate::settings_merge::Saved::Wrote
+                    | crate::settings_merge::Saved::ReplacedBroken
+                    | crate::settings_merge::Saved::Nothing
+            ) {
+                LAST_SAVED_HASH.store(fp, std::sync::atomic::Ordering::Relaxed);
+            }
             return;
         }
         // (the baseline moves to what we hold once the save went through or needed no write; a save that did not happen keeps it, so the
@@ -4419,13 +4427,47 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
                 let mut roots = if drives.is_empty() { rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)) } else { rf_win::indexer::roots_for_letters(&drives) };
                 roots.extend(clouds.iter().map(std::path::PathBuf::from));
                 // Skip scanning a drive root ONLY if Everything IPC is active AND reports ScopeCoverage::Complete for it.
+                let before_len = roots.len();
                 roots.retain(|r| !rf_win::everything::is_drive_root_completely_indexed(r));
+                if roots.len() < before_len {
+                    SKIPPED_FOR_EVERYTHING.store(true, Ordering::Release);
+                    *LAST_SKIPPED_INDEX_CFG.lock() = Some((drives.clone(), clouds.clone(), hard_drives));
+                }
                 roots
             }
         };
         rf_win::indexer::start(roots, dir);
         crate::lifecycle_timing::record_index_sync(sync_start.elapsed().as_millis() as u64);
     });
+}
+
+static SKIPPED_FOR_EVERYTHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST_SKIPPED_INDEX_CFG: parking_lot::Mutex<Option<(Vec<String>, Vec<String>, bool)>> = parking_lot::Mutex::new(None);
+
+/// If startup skipped any drive root because Everything reported `ScopeCoverage::Complete`, and
+/// Everything subsequently goes offline or becomes UIPI-blocked, automatically triggers native
+/// `.rfidx` indexing for the configured roots (Codex A18).
+pub fn ensure_native_index_if_everything_lost() {
+    if !SKIPPED_FOR_EVERYTHING.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let Some((drives, clouds, hard_drives)) = LAST_SKIPPED_INDEX_CFG.lock().clone() else {
+        return;
+    };
+    let dir = match std::env::var_os("RUSTYFILES_CONFIG_DIR").map(std::path::PathBuf::from).or_else(rf_win::portable::data_dir) {
+        Some(cfg) => cfg.join("index"),
+        None => std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("RustyFilesCE").join("index"),
+    };
+    let mut roots = if drives.is_empty() {
+        rf_win::indexer::local_roots(hard_drives)
+    } else {
+        rf_win::indexer::roots_for_letters(&drives)
+    };
+    roots.extend(clouds.into_iter().map(std::path::PathBuf::from));
+    if !roots.is_empty() {
+        log::info!("indexer: Everything peer lost — starting native .rfidx fallback for {} root(s)", roots.len());
+        rf_win::indexer::start(roots, dir);
+    }
 }
 
 #[cfg(test)]

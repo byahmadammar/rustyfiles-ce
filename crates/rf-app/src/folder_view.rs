@@ -3931,21 +3931,40 @@ impl FolderView {
                             }
                             rf_win::everything::SearchOutcome::Cancelled => return,
                             other if search_engine == crate::settings::SearchEnginePref::Everything => {
-                                let reason = match other {
-                                    rf_win::everything::SearchOutcome::NotRunning => crate::t!("Everything çalışmıyor").to_string(),
-                                    rf_win::everything::SearchOutcome::DbNotLoaded => crate::t!("Everything veritabanı henüz hazır değil").to_string(),
-                                    rf_win::everything::SearchOutcome::RootNotIndexed
-                                    | rf_win::everything::SearchOutcome::PartiallyIndexed { .. } => {
-                                        crate::t!("Bu konum Everything dizininde değil").to_string()
+                                let detailed = rf_win::everything::detailed_status();
+                                if matches!(
+                                    detailed,
+                                    rf_win::everything::EverythingStatus::NotRunning
+                                        | rf_win::everything::EverythingStatus::ElevatedBlockedByUipi { .. }
+                                ) {
+                                    crate::settings::ensure_native_index_if_everything_lost();
+                                }
+                                let reason = if matches!(detailed, rf_win::everything::EverythingStatus::ElevatedBlockedByUipi { .. }) {
+                                    rf_win::everything::everything_uipi_guidance(crate::i18n::active().is_rtl()).to_string()
+                                } else {
+                                    match other {
+                                        rf_win::everything::SearchOutcome::NotRunning => crate::t!("Everything çalışmıyor").to_string(),
+                                        rf_win::everything::SearchOutcome::DbNotLoaded => crate::t!("Everything veritabanı henüz hazır değil").to_string(),
+                                        rf_win::everything::SearchOutcome::RootNotIndexed
+                                        | rf_win::everything::SearchOutcome::PartiallyIndexed { .. } => {
+                                            crate::t!("Bu konum Everything dizininde değil").to_string()
+                                        }
+                                        rf_win::everything::SearchOutcome::UnsupportedSyntax(e) => e,
+                                        rf_win::everything::SearchOutcome::IpcError(e) => format!("Everything IPC: {e}"),
+                                        _ => crate::t!("Everything araması başarısız oldu").to_string(),
                                     }
-                                    rf_win::everything::SearchOutcome::UnsupportedSyntax(e) => e,
-                                    rf_win::everything::SearchOutcome::IpcError(e) => format!("Everything IPC: {e}"),
-                                    _ => crate::t!("Everything araması başarısız oldu").to_string(),
                                 };
                                 let _ = tx.unbounded_send(Msg::Done(Err(reason)));
                                 return;
                             }
                             other => {
+                                if matches!(
+                                    other,
+                                    rf_win::everything::SearchOutcome::NotRunning
+                                        | rf_win::everything::SearchOutcome::IpcError(_)
+                                ) {
+                                    crate::settings::ensure_native_index_if_everything_lost();
+                                }
                                 log::info!(
                                     "search: Everything fallback ({other:?}, {} prior hits preserved) -> RustyFiles Native Search",
                                     ev_emitted.len()

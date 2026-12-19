@@ -1772,46 +1772,83 @@ fn privacy_reset_card(p: &Palette) -> AnyElement {
 fn confirm_privacy_reset(window: &mut Window, cx: &mut App) {
     use crate::prompt::{Button, Kind};
     let unresolved = crate::settings::recovery_dir()
-        .map(|d| rf_win::fastcopy::unresolved_recovery_count(&d))
+        .map(|d| rf_win::fastcopy::unresolved_recovery_count_strict(&d).unwrap_or(1))
         .unwrap_or(0);
+    let is_rtl = crate::i18n::active().is_rtl();
     let mut msg = t!("Arama geçmişi, klasör geçmişi ve küçük resim / dizin önbellekleri temizlenecek. Ayarlarınız, yer imleriniz ve etiketleriniz korunur.").to_string();
+    msg.push_str(if is_rtl {
+        "\n\nكما سيتم مسح الجلسات المفتوحة والمحفوظة وسجلات التطبيق المؤقتة."
+    } else {
+        "\n\nOpen/saved tab sessions, dialog history, and log files will also be cleared."
+    });
     if unresolved > 0 {
         msg.push_str(&format!(
             "\n\n{} ({unresolved})",
             t!("Çözümlenmemiş kurtarma kayıtları bulunduğu için Recovery klasörü korunacaktır.")
         ));
     }
+    let execute = |delete_backups: bool, window: &mut Window, cx: &mut App| {
+        crate::folder_history::forget(None);
+        crate::settings::update(cx, |s| {
+            s.search_history.clear();
+            s.recent_hidden.clear();
+            s.recent_removed.clear();
+            s.session_tabs.clear();
+            s.session_panes.clear();
+            s.session_tab_marks.clear();
+            s.saved_sessions.clear();
+            s.dialog_folders.clear();
+            s.dialog_last_folders.clear();
+        });
+        let outcome = crate::privacy_reset::run_privacy_reset_ex(delete_backups);
+        let mut summary = format!(
+            "{}: {}\n{}: {}",
+            t!("Temizlenen dosyalar"),
+            outcome.cleared_files,
+            t!("Temizlenen önbellek klasörleri"),
+            outcome.cleared_dirs
+        );
+        if delete_backups {
+            summary.push_str(&format!(
+                "\n{}: {}",
+                if crate::i18n::active().is_rtl() { "النسخ الاحتياطية المحذوفة" } else { "Deleted settings backups" },
+                outcome.cleared_backups
+            ));
+        }
+        if outcome.recovery_preserved {
+            summary.push_str(&format!(
+                "\n\n{} ({})",
+                t!("Recovery klasörü çözümlenmemiş kurtarma kayıtları nedeniyle korundu."),
+                outcome.unresolved_recovery_count
+            ));
+        }
+        if !outcome.errors.is_empty() {
+            summary.push_str(&format!(
+                "\n\n{}:\n• {}",
+                if crate::i18n::active().is_rtl() { "أخطاء لم يتم تجاهلها" } else { "Errors encountered" },
+                outcome.errors.join("\n• ")
+            ));
+        }
+        crate::prompt::notice(t!("Gizlilik sıfırlama tamamlandı").to_string(), summary, window, cx);
+        window.refresh();
+    };
     crate::prompt::show(
         t!("Tek tıkla gizlilik sıfırlama"),
         Some(msg),
         None,
         vec![
             Button::new(t!("Temizle"), Kind::Danger, move |_, window, cx| {
-                crate::folder_history::forget(None);
-                crate::settings::update(cx, |s| {
-                    s.search_history.clear();
-                    s.recent_hidden.clear();
-                    s.recent_removed.clear();
-                });
-                let outcome = crate::privacy_reset::run_privacy_reset();
-                let mut summary = format!(
-                    "{}: {}\n{}: {}",
-                    t!("Temizlenen dosyalar"),
-                    outcome.cleared_files,
-                    t!("Temizlenen önbellek klasörleri"),
-                    outcome.cleared_dirs
-                );
-                if outcome.recovery_preserved {
-                    summary.push_str(&format!(
-                        "\n\n{} ({})",
-                        t!("Recovery klasörü çözümlenmemiş kurtarma kayıtları nedeniyle korundu."),
-                        outcome.unresolved_recovery_count
-                    ));
-                }
-                crate::prompt::notice(t!("Gizlilik sıfırlama tamamlandı").to_string(), summary, window, cx);
-                window.refresh();
+                execute(false, window, cx);
                 Ok(())
             }),
+            Button::new(
+                if is_rtl { "مسح مع حذف النسخ الاحتياطية" } else { "Clear + delete backups" },
+                Kind::Normal,
+                move |_, window, cx| {
+                    execute(true, window, cx);
+                    Ok(())
+                },
+            ),
             Button::cancel(),
         ],
         window,
@@ -5263,15 +5300,26 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Dizinlenmiş klasörlerde dosya içerikleri de aranır ve kind:picture, size:>10MB gibi filtreler çalışır")),
         sw("search-index", p, s.search_index, |s, v| s.search_index = v),
     ));
-    let ev_status_desc = match rf_win::everything::peek_cached_status().0 {
-        Some(st) if st.db_loaded => format!("Everything {} · {}", st.version_string(), t!("Everything · Hazır")),
-        Some(st) => format!("Everything {} · {}", st.version_string(), t!("Everything veritabanı henüz hazır değil")),
-        None => {
-            if !collecting() {
-                rf_win::everything::trigger_status_refresh_background();
-            }
-            t!("Automatic uses Everything when available and falls back to RustyFiles Native Search").to_string()
+    let ev_status_desc = match rf_win::everything::peek_cached_detailed_status().0 {
+        Some(rf_win::everything::EverythingStatus::ElevatedBlockedByUipi { .. }) => {
+            rf_win::everything::everything_uipi_guidance(crate::i18n::active().is_rtl()).to_string()
         }
+        Some(rf_win::everything::EverythingStatus::Ready(st)) => {
+            format!("Everything {} · {}", st.version_string(), t!("Everything · Hazır"))
+        }
+        Some(rf_win::everything::EverythingStatus::DbLoading(st)) => {
+            format!("Everything {} · {}", st.version_string(), t!("Everything veritabanı henüz hazır değil"))
+        }
+        _ => match rf_win::everything::peek_cached_status().0 {
+            Some(st) if st.db_loaded => format!("Everything {} · {}", st.version_string(), t!("Everything · Hazır")),
+            Some(st) => format!("Everything {} · {}", st.version_string(), t!("Everything veritabanı henüz hazır değil")),
+            None => {
+                if !collecting() {
+                    rf_win::everything::trigger_status_refresh_background();
+                }
+                t!("Automatic uses Everything when available and falls back to RustyFiles Native Search").to_string()
+            }
+        },
     };
     v.push(card(
         p,

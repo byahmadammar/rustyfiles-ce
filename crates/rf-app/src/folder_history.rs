@@ -167,6 +167,18 @@ fn merge(a: Vec<Visit>, b: Vec<Visit>) -> Vec<Visit> {
 
 fn save() {
     let Some(path) = file() else { return };
+    // Fail-closed (Codex A11): abort save if an existing corrupt history file cannot be backed up first.
+    if path.is_file() {
+        let existing_corrupt = match rf_core::read_config(&path) {
+            Ok(t) => serde_json::from_str::<Vec<Visit>>(t.trim_start_matches('\u{feff}')).is_err(),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
+            Err(_) => false,
+        };
+        if existing_corrupt && let Err(e) = rf_core::backup_corrupt_checked(&path) {
+            log::error!("folder history save ABORTED: backup_corrupt_checked failed: {e}");
+            return;
+        }
+    }
     // what another process wrote meanwhile is kept; the file is read before the lock is taken, so a visit never waits for the disk
     let on_disk = read_file();
     let mut st = STORE.lock();

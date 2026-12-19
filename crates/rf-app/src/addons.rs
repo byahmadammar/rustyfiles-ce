@@ -497,7 +497,8 @@ pub fn fetch_manifest() -> Result<Manifest, String> {
     if from.starts_with("http://") || from.starts_with("https://") {
         return Err("Remote add-on manifest URLs are disabled in RustyFiles CE for security.".into());
     }
-    serde_json::from_slice(&read_source(&from)?).map_err(|e| e.to_string())
+    let local = rf_win::drives::validate_local_disk_path(&from)?;
+    serde_json::from_slice(&read_source(&local.to_string_lossy())?).map_err(|e| e.to_string())
 }
 
 /// The bytes of a list (a URL, or for testing a file path), at most 1 MB. Blocking. Shared with the themes list.
@@ -520,7 +521,8 @@ pub(crate) fn read_source_max(from: &str, max: u64) -> Result<Vec<u8>, String> {
         }
         Ok(v)
     } else {
-        std::fs::read(from).map_err(|e| format!("{from}: {e}"))
+        let local = rf_win::drives::validate_local_disk_path(from)?;
+        std::fs::read(&local).map_err(|e| format!("{from}: {e}"))
     }
 }
 
@@ -610,7 +612,8 @@ fn download_within(body_limit: std::time::Duration, url: &str, to: &Path, total:
     let out = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let mut sink = Sink { out, hash: Sha256::new(), done: 0, progress };
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        let mut reader = std::fs::File::open(url).map_err(|e| format!("{url}: {e}"))?;
+        let local = rf_win::drives::validate_local_disk_path(url)?;
+        let mut reader = std::fs::File::open(&local).map_err(|e| format!("{url}: {e}"))?;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
             if cancelled() {

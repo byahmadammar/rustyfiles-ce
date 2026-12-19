@@ -99,9 +99,13 @@ fn delay_load() {
         "dwmapi", "dcomp", "dxgi", "d3d11", "dwrite", "pdh", "iphlpapi", "dxva2", "psapi", "wlanapi", "mpr", "powrprof", "d3dcompiler_47", "propsys",
         "oleacc", "mfplat", "setupapi", "cfgmgr32", "mf", "mfreadwrite", "wininet", "crypt32", "wintrust", "winhttp", "rstrtmgr", "secur32",
     ];
-    println!("cargo:rustc-link-arg-bin=rustyfiles=delayimp.lib");
-    for dll in LIBRARIES {
-        println!("cargo:rustc-link-arg-bin=rustyfiles=/DELAYLOAD:{dll}.dll");
+    // Emit `/DELAYLOAD` for BOTH `rustyfiles` and `directlook` so neither binary carries static
+    // PE imports of Media Foundation (`mfplat.dll`, `mf.dll`, `mfreadwrite.dll`) on Windows N/KN (Codex A13).
+    for bin in ["rustyfiles", "directlook"] {
+        println!("cargo:rustc-link-arg-bin={bin}=delayimp.lib");
+        for dll in LIBRARIES {
+            println!("cargo:rustc-link-arg-bin={bin}=/DELAYLOAD:{dll}.dll");
+        }
     }
 }
 

@@ -365,32 +365,91 @@ pub fn serve(on_message: impl Fn(String) + Send + Sync + 'static) {
     serve_app(&instance_name(), on_message)
 }
 
+/// Returns `true` iff the single-instance mutex for `app` currently exists (another process is running).
+pub fn is_instance_running(app: &str) -> bool {
+    let w = wide(&names_for(app).0);
+    unsafe {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(w.as_ptr())) {
+            Ok(h) => {
+                let _ = CloseHandle(h);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+/// Owned Win32 security descriptor restricted to `sid`, `SYSTEM`, and `Administrators`.
+/// Fails closed (`Err`) if SID is missing or SDDL conversion fails (Codex A12: never fall back to `None` default DACL).
+pub struct OwnedPipeSd(windows::Win32::Security::PSECURITY_DESCRIPTOR);
+
+impl OwnedPipeSd {
+    pub fn for_sid(sid: Option<&str>) -> Result<Self, String> {
+        use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+        use windows::Win32::Security::PSECURITY_DESCRIPTOR;
+        let sid = sid
+            .map(str::trim)
+            .filter(|s| s.starts_with("S-1-"))
+            .ok_or_else(|| "missing or invalid current-user SID for named pipe DACL".to_string())?;
+        let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut sd,
+                None,
+            )
+        }
+        .map_err(|e| format!("ConvertStringSecurityDescriptorToSecurityDescriptorW failed: {e}"))?;
+        if sd.0.is_null() {
+            return Err("security descriptor conversion produced a null pointer".to_string());
+        }
+        Ok(Self(sd))
+    }
+
+    pub fn raw(&self) -> *mut core::ffi::c_void {
+        self.0.0
+    }
+}
+
+unsafe impl Send for OwnedPipeSd {}
+unsafe impl Sync for OwnedPipeSd {}
+
+impl Drop for OwnedPipeSd {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{HLOCAL, LocalFree};
+        if !self.0.0.is_null() {
+            unsafe {
+                let _ = LocalFree(Some(HLOCAL(self.0.0)));
+            }
+            self.0.0 = std::ptr::null_mut();
+        }
+    }
+}
+
 /// [`serve`] for another application of the bundle.
 pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static) {
     let on_message = std::sync::Arc::new(on_message);
     let (_, pipe_name) = names_for(app);
     let sid = crate::dock::startuser::current_sid();
+    let owned_sd = match OwnedPipeSd::for_sid(sid.as_deref()) {
+        Ok(sd) => sd,
+        Err(e) => {
+            log::error!("single instance pipe aborted (fail-closed DACL, Codex A12): {e}");
+            return;
+        }
+    };
     std::thread::Builder::new()
         .name("rf-instance-pipe".into())
         .spawn(move || {
-            use windows::Win32::Foundation::{HLOCAL, LocalFree};
-            use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
-            use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-
-            let mut sd = PSECURITY_DESCRIPTOR::default();
-            let sd_ok = if let Some(ref sid) = sid {
-                let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
-                unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None) }.is_ok()
-            } else {
-                false
-            };
-            let sd_ptr = if sd_ok { sd.0 as usize } else { 0 };
+            use windows::Win32::Security::SECURITY_ATTRIBUTES;
             let w = wide(&pipe_name);
             let make = |first: bool| unsafe {
                 let access = if first { PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_INBOUND };
                 let attrs = SECURITY_ATTRIBUTES {
                     nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-                    lpSecurityDescriptor: sd_ptr as *mut _,
+                    lpSecurityDescriptor: owned_sd.raw(),
                     bInheritHandle: false.into(),
                 };
                 CreateNamedPipeW(
@@ -401,13 +460,10 @@ pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static)
                     0,
                     64 * 1024,
                     0,
-                    if sd_ok { Some(&attrs) } else { None },
+                    Some(&attrs),
                 )
             };
             let mut listening = make(true);
-            // (the first instance is refused while a pipe of this name still exists: a copy that just ended, on a restart or an
-            // update, can hold its pipe for a moment after its mutex is free. Waiting it out keeps this copy reachable; giving up
-            // at once would leave it with no pipe for the rest of its life, so every later start would open a new copy.)
             for _ in 0..30 {
                 if !listening.is_invalid() {
                     break;
@@ -419,9 +475,6 @@ pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static)
                 let pipe = listening;
                 if pipe.is_invalid() {
                     log::warn!("single instance pipe failed");
-                    if sd_ok {
-                        let _ = unsafe { LocalFree(Some(HLOCAL(sd_ptr as *mut _))) };
-                    }
                     return;
                 }
                 unsafe {
@@ -585,5 +638,16 @@ mod app_tests {
         };
         dies.join().unwrap();
         assert!(wait_until_gone(&what));
+    }
+
+    #[test]
+    fn a12_pipe_dacl_fails_closed_without_valid_sid_and_accepts_current_user() {
+        assert!(OwnedPipeSd::for_sid(None).is_err());
+        assert!(OwnedPipeSd::for_sid(Some("")).is_err());
+        assert!(OwnedPipeSd::for_sid(Some("not-a-sid")).is_err());
+        assert!(OwnedPipeSd::for_sid(Some("S-1-BAD-SID")).is_err());
+        let sid = crate::dock::startuser::current_sid().expect("current user SID must exist");
+        let sd = OwnedPipeSd::for_sid(Some(&sid)).expect("valid user SID must produce DACL");
+        assert!(!sd.raw().is_null());
     }
 }

@@ -587,6 +587,7 @@ type FakeStatusProbe = Arc<dyn Fn() -> Option<StatusInfo> + Send + Sync>;
 static TEST_STATUS_PROBE: Mutex<Option<FakeStatusProbe>> = Mutex::new(None);
 
 static CACHED_STATUS: Mutex<Option<(Instant, Option<StatusInfo>)>> = Mutex::new(None);
+static CACHED_DETAILED_STATUS: Mutex<Option<(Instant, EverythingStatus)>> = Mutex::new(None);
 static STATUS_REFRESH_INFLIGHT: AtomicBool = AtomicBool::new(false);
 
 fn probe_status_live() -> Option<StatusInfo> {
@@ -608,10 +609,25 @@ pub fn peek_cached_status() -> (Option<StatusInfo>, bool) {
     }
 }
 
-/// Refreshes the cached Everything [`StatusInfo`] synchronously on a background worker thread and
-/// returns `true` when the observed status changed since the previous snapshot (`B02-09`).
+/// Returns the most recently cached [`EverythingStatus`] (including `ElevatedBlockedByUipi`)
+/// without performing blocking IPC on the UI thread (Codex A18).
+pub fn peek_cached_detailed_status() -> (Option<EverythingStatus>, bool) {
+    let guard = CACHED_DETAILED_STATUS.lock();
+    match guard.as_ref() {
+        Some((at, st)) => (Some(st.clone()), at.elapsed() < STATUS_CACHE_TTL),
+        None => (None, false),
+    }
+}
+
+/// Refreshes the cached Everything [`StatusInfo`] and detailed status synchronously on a background
+/// worker thread and returns `true` when the observed status changed since the previous snapshot.
 pub fn refresh_cached_status() -> bool {
-    let next = probe_status_live();
+    let detailed = detailed_status();
+    let next = match &detailed {
+        EverythingStatus::Ready(info) | EverythingStatus::DbLoading(info) => Some(info.clone()),
+        _ => probe_status_live(),
+    };
+    *CACHED_DETAILED_STATUS.lock() = Some((Instant::now(), detailed));
     let mut guard = CACHED_STATUS.lock();
     let changed = match guard.as_ref() {
         Some((_, prev)) => *prev != next,
@@ -1994,19 +2010,27 @@ fn is_os_special_root_entry(name: &str) -> bool {
 /// Samples up to `limit` readable immediate children `(name_lowercase, full_path, is_dir)` of `dir`
 /// on disk, preferring normal non-hidden/non-system items so Everything's optional hidden/system
 /// exclusions never trigger false partial-index detections on fully NTFS-indexed drives.
-fn sample_disk_children(dir: &Path, limit: usize) -> Vec<(String, PathBuf, bool)> {
+fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String, PathBuf, bool)>> {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0002;
     const FILE_ATTRIBUTE_SYSTEM: u32 = 0x0004;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
     let probe = to_long_path_aware(dir);
-    let Ok(rd) = std::fs::read_dir(&probe) else {
-        return Vec::new();
-    };
+    let rd = std::fs::read_dir(&probe)?;
     let mut normal = Vec::new();
     let mut hidden_fallback = Vec::new();
-    for entry in rd.flatten() {
+    let mut first_err: Option<std::io::Error> = None;
+    for entry_res in rd {
+        let entry = match entry_res {
+            Ok(e) => e,
+            Err(e) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+                continue;
+            }
+        };
         let fname = entry.file_name().to_string_lossy().into_owned();
         if fname.is_empty() || is_os_special_root_entry(&fname) {
             continue;
@@ -2030,18 +2054,17 @@ fn sample_disk_children(dir: &Path, limit: usize) -> Vec<(String, PathBuf, bool)
             hidden_fallback.push((lower, child_path, is_dir));
         }
     }
+    if normal.is_empty() && hidden_fallback.is_empty() && let Some(e) = first_err {
+        return Err(e);
+    }
     if !normal.is_empty() {
-        normal
+        Ok(normal)
     } else {
-        hidden_fallback
+        Ok(hidden_fallback)
     }
 }
 
-/// Transport-decoupled directory coverage evaluator (pure over callbacks for deterministic unit tests).
-/// - `query_parent`: given normalized `dir` (without trailing backslash, e.g. `"C:"` or `"C:\\SandboxTestFiles"`),
-///   returns `(lowercased_child_names_set, truncated_on_wire)`.
-/// - `query_any_under_prefix`: given `dir`, returns `true` iff Everything has at least 1 record under `dir\`.
-/// - `query_exact_item`: given full child path, returns `true` iff Everything knows that exact child (`wfn:`).
+/// Transport-decoupled directory coverage evaluator (fail-closed on `read_dir` / IPC errors per Codex A18).
 fn evaluate_dir_coverage_with(
     dir: &Path,
     depth: usize,
@@ -2049,7 +2072,17 @@ fn evaluate_dir_coverage_with(
     query_any_under_prefix: &mut dyn FnMut(&Path) -> Result<bool, ()>,
     query_exact_item: &mut dyn FnMut(&Path) -> Result<bool, ()>,
 ) -> ScopeCoverage {
-    let sampled = sample_disk_children(dir, 64);
+    let sampled = match sample_disk_children(dir, 64) {
+        Ok(s) => s,
+        Err(_) => {
+            // NEVER report Complete when `read_dir` failed (e.g., permission denied / I/O error)!
+            return if query_any_under_prefix(dir).unwrap_or(false) {
+                ScopeCoverage::PartiallyIndexed
+            } else {
+                ScopeCoverage::Unindexed
+            };
+        }
+    };
     if sampled.is_empty() {
         return ScopeCoverage::Complete;
     }
@@ -2062,13 +2095,20 @@ fn evaluate_dir_coverage_with(
 
     let mut matched = 0usize;
     let mut missing = 0usize;
+    let mut exact_err = false;
     let mut child_dirs_to_spot_check: Vec<PathBuf> = Vec::new();
 
     for (lower_name, full_child, is_dir) in &sampled {
         let present = if parent_names.contains(lower_name) {
             true
         } else if truncated {
-            query_exact_item(full_child).unwrap_or(false)
+            match query_exact_item(full_child) {
+                Ok(found) => found,
+                Err(()) => {
+                    exact_err = true;
+                    false
+                }
+            }
         } else {
             false
         };
@@ -2082,9 +2122,10 @@ fn evaluate_dir_coverage_with(
         }
     }
 
+    if exact_err {
+        return ScopeCoverage::PartiallyIndexed;
+    }
     if matched == 0 {
-        // When Everything uses `folders="C:\SandboxTestFiles"` without indexing `C:`,
-        // `parent:"C:"` returns 0 items while prefix `"C:\"` has items under `C:\SandboxTestFiles\`.
         return if query_any_under_prefix(dir).unwrap_or(false) {
             ScopeCoverage::PartiallyIndexed
         } else {
@@ -2095,7 +2136,6 @@ fn evaluate_dir_coverage_with(
         return ScopeCoverage::PartiallyIndexed;
     }
 
-    // Spot-check up to 2 immediate child directories at depth 0 to catch excluded immediate subfolders.
     for sub in child_dirs_to_spot_check {
         match evaluate_dir_coverage_with(
             &sub,
@@ -4465,5 +4505,25 @@ mod tests {
         assert!(!should_skip_root_scan(false, ScopeCoverage::Complete));
         assert!(!should_skip_root_scan(true, ScopeCoverage::PartiallyIndexed));
         assert!(!should_skip_root_scan(true, ScopeCoverage::Unindexed));
+    }
+
+    #[test]
+    fn a18_read_dir_error_never_reports_complete_coverage() {
+        let missing = std::env::temp_dir().join(format!("rf-ev-missing-{}", std::process::id()));
+        let mut q_parent = |_: &str| Ok((std::collections::HashSet::new(), false));
+        let mut q_prefix_hit = |_: &Path| Ok(true);
+        let mut q_prefix_none = |_: &Path| Ok(false);
+        let mut q_exact = |_: &Path| Ok(false);
+
+        assert_eq!(
+            evaluate_dir_coverage_with(&missing, 0, &mut q_parent, &mut q_prefix_hit, &mut q_exact),
+            ScopeCoverage::PartiallyIndexed,
+            "read_dir error with prefix hits must return PartiallyIndexed, NEVER Complete"
+        );
+        assert_eq!(
+            evaluate_dir_coverage_with(&missing, 0, &mut q_parent, &mut q_prefix_none, &mut q_exact),
+            ScopeCoverage::Unindexed,
+            "read_dir error without prefix hits must return Unindexed, NEVER Complete"
+        );
     }
 }
