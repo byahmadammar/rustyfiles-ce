@@ -16,11 +16,13 @@ mod convert_documents;
 mod aliases;
 mod app_icon;
 mod background;
+mod backups;
 mod cut_marks;
 pub mod bench;
 mod bench_view;
 mod fast_start;
 mod brand;
+mod privacy_reset;
 mod settings_transfer;
 mod donate;
 mod ferry;
@@ -1610,9 +1612,9 @@ pub fn main() {
         if let Some(page) = &settings_arg {
             settings_view::open_place(settings_nav::place_from_arg(page), cx);
         }
-        // copies and moves keep a crash-safe journal there (see rf_win::fastcopy)
-        if let Some(d) = settings::app_dir() {
-            rf_win::fastcopy::set_journal_dir(d.join("jobs"));
+        // copies, moves and batch renames keep durable machine-local recovery journals in `Recovery\`
+        if let Some(d) = settings::recovery_dir() {
+            rf_win::fastcopy::set_recovery_dirs(d, settings::legacy_ce_journal_dirs());
         }
         // folder sizes survive a restart (shown at once, measured again when asked for)
         if let Some(d) = settings::local_data_dir() {

@@ -50,10 +50,47 @@ fn file() -> Option<PathBuf> {
 /// The bar's bookmarks (read from the file the first time).
 pub fn items(cx: &mut App) -> Vec<Bookmark> {
     if !cx.has_global::<Bookmarks>() {
-        let read = file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Vec<Bookmark>>(&t).ok());
+        let read = file().map(|f| load_from(&f));
         cx.set_global(Bookmarks(read.unwrap_or_default()));
     }
     cx.global::<Bookmarks>().0.clone()
+}
+
+/// Reads bookmarks from `path`, backing up unreadable/corrupt JSON via `rf_core::backup_corrupt`.
+pub(crate) fn load_from(path: &Path) -> Vec<Bookmark> {
+    let text = match rf_core::read_config(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            rf_core::backup_corrupt(path);
+            return Vec::new();
+        }
+        Err(e) => {
+            log::warn!("bookmarks load {}: {e}", path.display());
+            return Vec::new();
+        }
+    };
+    match serde_json::from_str::<Vec<Bookmark>>(text.trim_start_matches('\u{feff}')) {
+        Ok(v) => v,
+        Err(e) => {
+            log::warn!("bookmarks parse {}: {e}", path.display());
+            rf_core::backup_corrupt(path);
+            Vec::new()
+        }
+    }
+}
+
+/// Atomically writes bookmarks to `path` via a unique temp file + rename.
+pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let text = serde_json::to_string_pretty(list).map_err(std::io::Error::other)?;
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// Changes the bar's bookmarks, writes them to the file (off this thread) and draws the windows again.
@@ -63,8 +100,8 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Vec<Bookmark>)) {
     cx.set_global(Bookmarks(list.clone()));
     if let Some(path) = file() {
         std::thread::spawn(move || {
-            if let Ok(text) = serde_json::to_string_pretty(&list) {
-                let _ = std::fs::write(path, text);
+            if let Err(e) = save_to(&path, &list) {
+                log::warn!("bookmarks save: {e}");
             }
         });
     }
@@ -301,5 +338,24 @@ mod tests {
         let items = parse_html(SAMPLE);
         assert_eq!(parse_html(&to_html(&items)), items);
         assert!(to_html(&items).contains("file:///D:/Projects/My%20Folder"));
+    }
+
+    #[test]
+    fn corrupt_bookmarks_json_is_backed_up_before_returning_empty() {
+        let dir = std::env::temp_dir().join(format!("rf-bookmarks-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bookmarks.json");
+        std::fs::write(&path, "{not valid json").unwrap();
+        let loaded = super::load_from(&path);
+        assert!(loaded.is_empty());
+        assert!(!path.exists(), "corrupt file must be renamed aside");
+        let backups: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".bozuk-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

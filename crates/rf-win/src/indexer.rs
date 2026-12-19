@@ -388,12 +388,17 @@ fn save(slot: &Slot) {
 }
 
 fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
-    // 1. the saved index, searchable at once
+    // 1. the saved index, searchable at once (corrupt/CRC-mismatched files are purged and rebuilt cleanly)
     match Index::load(&slot.file) {
         Ok(ix) if ix.root() == slot.root => {
             log::info!("indexer: {} loaded, {} entries", slot.root.display(), ix.live());
             *slot.index.write() = Some(ix);
             slot.state.store(State::Ready as u8, Ordering::Relaxed);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            log::warn!("indexer: corrupt index '{}' ({e}); purging and rebuilding", slot.file.display());
+            let _ = std::fs::remove_file(&slot.file);
+            let _ = std::fs::remove_file(Index::position_file(&slot.file));
         }
         _ => {}
     }

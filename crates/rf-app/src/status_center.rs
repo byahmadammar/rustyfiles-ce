@@ -1231,13 +1231,32 @@ fn transfer_now_with_post_opts(
         copy_out_of_archive(cx, sources, dest);
         return;
     }
-    // onto an FTP server: the server's own upload, folders with all they hold (Windows' FTP folder cannot be reached through its
-    // engine, issue 223); a move deletes the local items once they are all up
+    // onto an FTP/SFTP server: pre-check remote target existence to avoid silent truncation,
+    // and for Move verify uploaded content cryptographically before deleting the local source.
+    // When verification is unavailable or fails, degrade safely to Copy-only and warn the user.
     if rf_win::ftp::is_remote(&dest) {
         let url = dest.to_string_lossy().replace('\\', "/");
-        let title = format!("{}: {} → {}", t!("Kopyalanıyor"), named(&sources), short(&dest));
+        let verb = match kind {
+            Transfer::Copy => t!("Kopyalanıyor"),
+            Transfer::Move => t!("Taşınıyor"),
+        };
+        let title = format!("{verb}: {} → {}", named(&sources), short(&dest));
         let (reread, noted) = reread_after();
+        let preserved_warning = Arc::new(std::sync::Mutex::new(None::<String>));
+        let preserved_warning_ui = preserved_warning.clone();
         let on_done: OnDone = Box::new(move |_, cx: &mut App| {
+            if let Some(msg) = preserved_warning_ui.lock().unwrap().take() {
+                if let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) {
+                    let _ = w.update(cx, |_, window, cx| {
+                        crate::prompt::notice(
+                            t!("Uzak sunucuya taşıma uyarısı").to_string(),
+                            msg,
+                            window,
+                            cx,
+                        );
+                    });
+                }
+            }
             if let Some(f) = after {
                 f(Vec::new(), cx);
             }
@@ -1248,11 +1267,44 @@ fn transfer_now_with_post_opts(
             title,
             move |_| {
                 noted.note(kind, &sources, &dest);
-                for s in &sources {
-                    rf_win::remote::upload_tree(s, &url)?;
+                let existing = rf_win::remote::find_existing_targets(&sources, &url)?;
+                if !existing.is_empty() {
+                    anyhow::bail!(
+                        "{}: {}",
+                        t!("Uzak hedefte aynı adlı dosya zaten var; veri kaybını önlemek için işlem durduruldu"),
+                        existing.join(", ")
+                    );
                 }
                 if kind == Transfer::Move {
-                    fileops::delete(&sources, false)?;
+                    let mut all_verified = true;
+                    let mut warning_reasons = Vec::new();
+                    for s in &sources {
+                        let v = rf_win::remote::upload_tree_verified(
+                            s,
+                            &url,
+                            rf_win::remote::MAX_REMOTE_VERIFY_BYTES,
+                        )?;
+                        if !rf_win::remote::may_delete_local_after_remote_move(&v) {
+                            all_verified = false;
+                            if let rf_win::remote::RemoteMoveVerification::PreservedLocalSource { reason, .. } = v {
+                                warning_reasons.push(reason);
+                            }
+                        }
+                    }
+                    if all_verified {
+                        fileops::delete(&sources, false)?;
+                    } else {
+                        let mut msg = t!("Uzak sunucudaki dosya içeriği doğrulanamadığı için işlem güvenli şekilde Kopyala olarak tamamlandı ve yerel kaynak korundu.").to_string();
+                        if !warning_reasons.is_empty() {
+                            msg.push_str("\n\n");
+                            msg.push_str(&warning_reasons.join("\n"));
+                        }
+                        *preserved_warning.lock().unwrap() = Some(msg);
+                    }
+                } else {
+                    for s in &sources {
+                        rf_win::remote::upload_tree(s, &url)?;
+                    }
                 }
                 Ok(true)
             },
@@ -1542,9 +1594,31 @@ fn ask_resume(job: rf_win::fastcopy::Interrupted, window: &mut gpui_kit::Window,
                 offer_resume(cx);
                 Ok(())
             }),
-            Button::new(t!("Vazgeç"), Kind::Normal, move |_, _, cx| {
-                // what was copied stays where it is
-                rf_win::fastcopy::discard(&j2.journal);
+            Button::new(t!("Vazgeç"), Kind::Normal, move |_, window, cx| {
+                let outcome = rf_win::fastcopy::discard_safely(&j2.journal);
+                if !outcome.errors.is_empty() || !outcome.preserved_conflicts.is_empty() {
+                    let mut lines = Vec::new();
+                    if outcome.rolled_back > 0 {
+                        lines.push(format!("{} {}", t!("Geri yüklenen orijinal dosya:"), outcome.rolled_back));
+                    }
+                    for (dst, kept) in &outcome.preserved_conflicts {
+                        lines.push(format!(
+                            "{}\n  • {}\n  • {}",
+                            t!("Hedef dosya kesintiden sonra değiştiği için her iki sürüm de korundu:"),
+                            dst.display(),
+                            kept.display()
+                        ));
+                    }
+                    for err in &outcome.errors {
+                        lines.push(err.clone());
+                    }
+                    crate::prompt::notice(
+                        t!("Kurtarma günlüğü uyarısı").to_string(),
+                        lines.join("\n"),
+                        window,
+                        cx,
+                    );
+                }
                 offer_resume(cx);
                 Ok(())
             }),

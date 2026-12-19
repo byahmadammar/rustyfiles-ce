@@ -3954,6 +3954,41 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
     dirs::config_dir().map(|d| d.join("rustyfiles"))
 }
 
+/// Dedicated machine-local durable storage for active copy/move/rename recovery journals.
+/// - Installed: `%LOCALAPPDATA%\RustyFilesCE\Recovery\` (switched in Phase 3 when `local_data_dir` isolates CE)
+/// - Portable: `<PortableRoot>\data\Recovery\`
+/// Excluded from cache cleanup, 1-Click Privacy Reset, settings reset, upgrade cleanup, and uninstall
+/// whenever unresolved recovery records exist.
+pub fn recovery_dir() -> Option<std::path::PathBuf> {
+    local_data_dir().map(|d| d.join("Recovery"))
+}
+
+/// Legacy CE-only journal directories checked for backward-compatible resume/discard lookup.
+/// Never reads another application's journals.
+pub fn legacy_ce_journal_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs_out = Vec::new();
+    if let Some(d) = app_dir() {
+        dirs_out.push(d.join("jobs"));
+        dirs_out.push(d.join("journals"));
+    }
+    if let Some(d) = local_data_dir() {
+        let j = d.join("jobs");
+        if !dirs_out.contains(&j) {
+            dirs_out.push(j);
+        }
+        let jr = d.join("journals");
+        if !dirs_out.contains(&jr) {
+            dirs_out.push(jr);
+        }
+    }
+    dirs_out
+}
+
+/// Local 5-slot rolling snapshot backup directory (`<data>\backups\`).
+pub fn backups_dir() -> Option<std::path::PathBuf> {
+    app_dir().map(|d| d.join("backups"))
+}
+
 /// Arguments typed as one text, as the list a program gets (the toolbar commands' reading). An empty list for a text Windows cannot read.
 pub(crate) fn argument_list(text: &str) -> Vec<String> {
     match crate::program_launch::split_arguments(text) {

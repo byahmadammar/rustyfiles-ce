@@ -1292,14 +1292,30 @@ impl Index {
 
     /// Version 2: entries (parent, name id, flags), then the name table. Version 1 files
     /// (a name per entry) are read and converted.
+    const MAGIC_V3: &'static [u8; 8] = b"RFNIX\0\0\x03";
     const MAGIC: &'static [u8; 8] = b"RFNIX\0\0\x02";
     const MAGIC_V1: &'static [u8; 8] = b"RFNIX\0\0\x01";
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        struct CrcWriter<W> {
+            inner: W,
+            hasher: crc32fast::Hasher,
+        }
+        impl<W: Write> Write for CrcWriter<W> {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                let n = self.inner.write(buf)?;
+                self.hasher.update(&buf[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.inner.flush()
+            }
+        }
         let tmp = path.with_extension("tmp");
         {
-            let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
-            f.write_all(Self::MAGIC)?;
+            let raw = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
+            let mut f = CrcWriter { inner: raw, hasher: crc32fast::Hasher::new() };
+            f.write_all(Self::MAGIC_V3)?;
             let root = self.root.to_string_lossy();
             f.write_all(&(root.len() as u32).to_le_bytes())?;
             f.write_all(root.as_bytes())?;
@@ -1323,7 +1339,9 @@ impl Index {
             }
             f.write_all(as_bytes(&frns))?;
             f.write_all(as_bytes(&nodes))?;
-            f.flush()?;
+            let crc = f.hasher.finalize();
+            f.inner.write_all(&crc.to_le_bytes())?;
+            f.inner.flush()?;
         }
         // the position file beside it belongs to the file being replaced: gone before the new one lands, so the two never disagree
         // (issue 2145)
@@ -1366,7 +1384,7 @@ impl Index {
         let rl = read_u32(&mut f)? as u64;
         f.seek(SeekFrom::Current(rl as i64))?;
         let (n, k, pl) = (read_u64(&mut f)?, read_u64(&mut f)?, read_u64(&mut f)?);
-        if &magic != Self::MAGIC || n != self.parent.len() as u64 || k != self.names.len() as u64 || pl != self.names.pool.len() as u64 {
+        if (&magic != Self::MAGIC && &magic != Self::MAGIC_V3) || n != self.parent.len() as u64 || k != self.names.len() as u64 || pl != self.names.pool.len() as u64 {
             return Ok(false);
         }
         let Some((jid, _)) = self.journal else { return Ok(true) };
@@ -1412,8 +1430,32 @@ impl Index {
         let mut magic = [0u8; 8];
         f.read_exact(&mut magic)?;
         let v1 = &magic == Self::MAGIC_V1;
-        if !v1 && &magic != Self::MAGIC {
+        let v3 = &magic == Self::MAGIC_V3;
+        if !v1 && !v3 && &magic != Self::MAGIC {
             return Err(bad());
+        }
+        if v3 {
+            use std::io::{Seek, SeekFrom};
+            if size < 12 {
+                return Err(bad());
+            }
+            let payload_len = size - 4;
+            let mut hasher = crc32fast::Hasher::new();
+            hasher.update(&magic);
+            let mut remaining = payload_len - 8;
+            let mut buf = vec![0u8; 64 * 1024];
+            while remaining > 0 {
+                let take = remaining.min(buf.len());
+                f.read_exact(&mut buf[..take])?;
+                hasher.update(&buf[..take]);
+                remaining -= take;
+            }
+            let mut stored_crc = [0u8; 4];
+            f.read_exact(&mut stored_crc)?;
+            if hasher.finalize() != u32::from_le_bytes(stored_crc) {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "index CRC32 mismatch"));
+            }
+            f.seek(SeekFrom::Start(8))?;
         }
         let rl = read_u32(&mut f)? as usize;
         if rl > 4096 {
@@ -2132,6 +2174,32 @@ mod tests {
         assert_eq!(dirs.len(), 1);
         assert!(dirs[0].1.ends_with("notes_dir") && dirs[0].2);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn v3_index_crc32_roundtrips_and_rejects_single_bit_corruption() {
+        let root = std::env::temp_dir().join(format!("rf-nameindex-crc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("تقرير.txt"), b"ok").unwrap();
+        let file = root.with_extension("crc.rfidx");
+        let ix = Index::build(&root, &AtomicBool::new(false));
+        ix.save(&file).unwrap();
+        // Clean V3 load succeeds.
+        let loaded = Index::load(&file).unwrap();
+        assert_eq!(loaded.live(), ix.live());
+        // Single-bit flip in payload MUST return InvalidData.
+        let mut bytes = std::fs::read(&file).unwrap();
+        let mid = bytes.len() / 2;
+        bytes[mid] ^= 0x01;
+        std::fs::write(&file, &bytes).unwrap();
+        let err = match Index::load(&file) {
+            Ok(_) => panic!("corrupt V3 index must fail with InvalidData"),
+            Err(e) => e,
+        };
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

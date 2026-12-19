@@ -167,6 +167,75 @@ pub enum Place {
 thread_local! {
     /// [`Options::max_bytes`] of the extraction running on this thread (the writers read it where the options do not reach).
     static MAX_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    /// `:Zone.Identifier:$DATA` bytes captured from the source archive on NTFS so extracted files preserve Mark-of-the-Web.
+    static SOURCE_ZONE_ID: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(windows)]
+fn read_zone_identifier(archive: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut ads = archive.as_os_str().to_owned();
+    ads.push(":Zone.Identifier:$DATA");
+    let f = fs::File::open(Path::new(&ads)).ok()?;
+    let mut buf = Vec::new();
+    f.take(64 * 1024).read_to_end(&mut buf).ok()?;
+    (!buf.is_empty()).then_some(buf)
+}
+
+#[cfg(not(windows))]
+fn read_zone_identifier(_archive: &Path) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(windows)]
+fn write_zone_identifier(path: &Path, zone: &[u8]) {
+    let mut ads = path.as_os_str().to_owned();
+    ads.push(":Zone.Identifier:$DATA");
+    if let Ok(mut f) = fs::OpenOptions::new().write(true).create(true).truncate(true).open(Path::new(&ads)) {
+        let _ = f.write_all(zone);
+        let _ = f.sync_data();
+    }
+}
+
+#[cfg(not(windows))]
+fn write_zone_identifier(_path: &Path, _zone: &[u8]) {}
+
+fn staging_rfpart_path(wanted: &Path, nonce: u64) -> PathBuf {
+    let parent = wanted.parent().unwrap_or_else(|| Path::new("."));
+    let name = wanted.file_name().and_then(|n| n.to_str()).unwrap_or("entry");
+    let trimmed = if name.len() > 80 { &name[..name.floor_char_boundary(80)] } else { name };
+    parent.join(format!(".{trimmed}.{}.{nonce:x}.rfpart", std::process::id()))
+}
+
+fn next_part_nonce() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NONCE: AtomicU64 = AtomicU64::new(1);
+    let ts = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    ts ^ NONCE.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+#[cfg(windows)]
+fn move_file_ex(from: &Path, to: &Path, replace_existing: bool) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    use windows::core::PCWSTR;
+    let src: Vec<u16> = from.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let dst: Vec<u16> = to.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let flags = if replace_existing {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
+    unsafe { MoveFileExW(PCWSTR(src.as_ptr()), PCWSTR(dst.as_ptr()), flags) }
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+}
+
+#[cfg(not(windows))]
+fn move_file_ex(from: &Path, to: &Path, replace_existing: bool) -> io::Result<()> {
+    if !replace_existing && fs::symlink_metadata(to).is_ok() {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "target exists"));
+    }
+    fs::rename(from, to)
 }
 
 /// The error an extraction stops with when it writes more than [`Options::max_bytes`].
@@ -1076,26 +1145,21 @@ impl<'a> Extractor<'a> {
         if let Some(parent) = wanted.parent() {
             fs::create_dir_all(parent).with_context(|| crate::tr::tr("Klasör oluşturulamadı: {path}").replace("{path}", &parent.display().to_string()))?;
         }
-        // Never overwrite: pick a free name; create_new closes the race window.
-        let mut target = unique_path(&wanted, true);
+        // Always stage into an exclusive hidden sibling `.<name>.<pid>.<nonce>.rfpart` file first.
+        // Final commit uses MoveFileExW with MOVEFILE_REPLACE_EXISTING ONLY when Overwrite (`over`)
+        // was explicitly selected; otherwise non-replacing atomic rename protects existing targets.
+        let mut part = staging_rfpart_path(&wanted, next_part_nonce());
+        let mut tries = 0u32;
         let mut file = loop {
-            match fs::OpenOptions::new().write(true).create_new(true).open(&target) {
+            match fs::OpenOptions::new().write(true).create_new(true).open(&part) {
                 Ok(f) => break f,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    // (every free name taken: the same one again would loop for ever, a private security report)
-                    let next = unique_path(&wanted, true);
-                    if next == target {
-                        return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &target.display().to_string()));
-                    }
-                    target = next;
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 64 => {
+                    tries += 1;
+                    part = staging_rfpart_path(&wanted, next_part_nonce());
                 }
-                Err(e) => return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &target.display().to_string())),
+                Err(e) => return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &part.display().to_string())),
             }
         };
-        let over = over && target != wanted;
-        if target != wanted && !over {
-            self.stats.renamed += 1;
-        }
         self.emit(display, true);
         let res = (|| -> Result<u64> {
             let mut w = BufWriter::with_capacity(CHUNK, &mut file);
@@ -1112,7 +1176,7 @@ impl<'a> Extractor<'a> {
                 if k == 0 {
                     break;
                 }
-                w.write_all(&self.buf[..k]).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &target.display().to_string()))?;
+                w.write_all(&self.buf[..k]).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))?;
                 n += k as u64;
                 self.done += k as u64;
                 if self.written_all.saturating_add(n) > self.max {
@@ -1125,18 +1189,83 @@ impl<'a> Extractor<'a> {
             if let Some(t) = mtime {
                 let _ = file.set_modified(t);
             }
+            file.sync_data()
+                .with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))?;
             Ok(n)
         })();
         drop(file);
-        match res.and_then(|n| if over { put_over(&target, &wanted).map(|_| n) } else { Ok(n) }) {
-            Ok(n) => {
+        if res.is_ok() {
+            SOURCE_ZONE_ID.with(|z| {
+                if let Some(bytes) = z.borrow().as_deref() {
+                    write_zone_identifier(&part, bytes);
+                }
+            });
+        }
+        let commit = res.and_then(|n| {
+            if over {
+                // Verify target did not unexpectedly change type (e.g. became a directory or symlink)
+                // before issuing MOVEFILE_REPLACE_EXISTING.
+                if let Ok(meta) = fs::symlink_metadata(&wanted) {
+                    if meta.is_dir() || meta.file_type().is_symlink() {
+                        anyhow::bail!(
+                            "{}",
+                            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &wanted.display().to_string())
+                        );
+                    }
+                }
+                put_over(&part, &wanted).map(|_| (n, false))
+            } else {
+                let mut candidate = unique_path(&wanted, true);
+                let mut attempts = 0u32;
+                loop {
+                    match move_file_ex(&part, &candidate, false) {
+                        Ok(()) => break Ok((n, candidate != wanted)),
+                        Err(e)
+                            if matches!(e.kind(), io::ErrorKind::AlreadyExists)
+                                || matches!(e.raw_os_error(), Some(80 | 183)) =>
+                        {
+                            attempts += 1;
+                            if attempts >= 1000 {
+                                break Err(anyhow::Error::new(e).context(
+                                    crate::tr::tr("Dosya oluşturulamadı: {path}")
+                                        .replace("{path}", &candidate.display().to_string()),
+                                ));
+                            }
+                            let next = unique_path(&wanted, true);
+                            if next == candidate {
+                                let alt_parent = wanted.parent().unwrap_or_else(|| Path::new("."));
+                                let stem = wanted.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+                                let ext = wanted.extension().and_then(|s| s.to_str());
+                                candidate = match ext {
+                                    Some(ex) if !ex.is_empty() => alt_parent.join(format!("{stem} ({attempts}).{ex}")),
+                                    _ => alt_parent.join(format!("{stem} ({attempts})")),
+                                };
+                            } else {
+                                candidate = next;
+                            }
+                        }
+                        Err(e) => {
+                            break Err(anyhow::Error::new(e).context(
+                                crate::tr::tr("Yazılamadı: {path}")
+                                    .replace("{path}", &candidate.display().to_string()),
+                            ));
+                        }
+                    }
+                }
+            }
+        });
+        match commit {
+            Ok((n, was_renamed)) => {
+                if was_renamed {
+                    self.stats.renamed += 1;
+                }
                 self.written_all = self.written_all.saturating_add(n);
                 self.stats.files += 1;
                 self.stats.bytes += n;
                 Ok(())
             }
             Err(e) => {
-                let _ = fs::remove_file(&target); // partial file
+                let _ = fs::remove_file(&part); // cleanup partial staging file; original target preserved
                 Err(e)
             }
         }
@@ -1176,6 +1305,13 @@ pub fn extract_with(
         }
     }
     let _limit = Limit(MAX_BYTES.with(|m| m.replace(opts.max_bytes.unwrap_or(u64::MAX))));
+    struct ZoneGuard(Option<Vec<u8>>);
+    impl Drop for ZoneGuard {
+        fn drop(&mut self) {
+            SOURCE_ZONE_ID.with(|z| *z.borrow_mut() = self.0.take());
+        }
+    }
+    let _zone = ZoneGuard(SOURCE_ZONE_ID.with(|z| z.replace(read_zone_identifier(archive))));
     match kind {
         Kind::Zip => extract_zip(archive, dest_dir, opts, progress, cancelled),
         Kind::SevenZ => extract_7z(archive, dest_dir, opts, progress, cancelled),
@@ -1328,7 +1464,8 @@ fn renamed_as(answer: Option<&Taken>, at: PathBuf) -> PathBuf {
     }
 }
 
-/// Puts the finished file `new` in the place of `old`; again for a moment while another program holds one of them.
+/// Puts the finished file `new` in the place of `old` (explicit Overwrite only);
+/// retries briefly while another program holds one of them.
 pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
     // Windows does not replace a read-only file (a copy clears the attribute too)
     #[cfg(windows)]
@@ -1340,7 +1477,7 @@ pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
     }
     let mut tries = 0;
     loop {
-        match fs::rename(new, old) {
+        match move_file_ex(new, old, true) {
             // (ERROR_SHARING_VIOLATION for the new one, ERROR_ACCESS_DENIED for the old one)
             Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && tries < 10 => {
                 tries += 1;
@@ -4193,5 +4330,48 @@ mod tests {
         for zip in ["burp.jar", "app.APK", "pkg.1.0.nupkg", "ext.vsix"] {
             assert_eq!(kind_of(Path::new(zip)), Some(Kind::Zip), "{zip}");
         }
+    }
+
+    #[test]
+    fn atomic_rfpart_extraction_respects_conflict_policy_and_never_leaves_partials() {
+        let root = make_tree();
+        let arch = root.join("safe.zip");
+        compress(&[root.join("a.txt")], &arch, Format::Zip, 3, &mut |_| {}, &|| false).unwrap();
+
+        let out = tmp("rfpart-conflict");
+        let existing = out.join("a.txt");
+        fs::write(&existing, b"EXISTING-DO-NOT-CLOBBER").unwrap();
+
+        // 1. Default / KeepBoth uses non-replacing rename: original untouched, new copy numbered.
+        let stats = extract_with(&arch, &out, &Options::default(), &mut |_| {}, &|| false).unwrap();
+        assert_eq!(stats.files, 1);
+        assert_eq!(stats.renamed, 1);
+        assert_eq!(fs::read(&existing).unwrap(), b"EXISTING-DO-NOT-CLOBBER");
+        // No leftover `.rfpart` staging files.
+        let leftover: Vec<_> = fs::read_dir(&out)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("rfpart"))
+            .collect();
+        assert!(leftover.is_empty(), "leftover .rfpart files: {leftover:?}");
+
+        // 2. Explicit Overwrite (`Taken::Replace`) replaces file cleanly.
+        let mut opts = Options::default();
+        opts.taken.insert(PathBuf::from("a.txt"), Taken::Replace);
+        let stats2 = extract_with(&arch, &out, &opts, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(stats2.files, 1);
+        assert_eq!(fs::read(&existing).unwrap(), fs::read(root.join("a.txt")).unwrap());
+
+        // 3. Explicit Overwrite refuses to replace a directory that unexpectedly appeared at `wanted`.
+        let out_dir_clash = tmp("rfpart-dir-clash");
+        fs::create_dir_all(out_dir_clash.join("a.txt")).unwrap();
+        let mut opts_dir = Options::default();
+        opts_dir.taken.insert(PathBuf::from("a.txt"), Taken::Replace);
+        assert!(extract_with(&arch, &out_dir_clash, &opts_dir, &mut |_| {}, &|| false).is_err());
+        assert!(out_dir_clash.join("a.txt").is_dir());
+
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+        let _ = fs::remove_dir_all(&out);
+        let _ = fs::remove_dir_all(&out_dir_clash);
     }
 }

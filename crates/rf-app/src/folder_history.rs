@@ -57,7 +57,31 @@ fn now_ms() -> i64 {
 }
 
 fn read_file() -> Vec<Visit> {
-    file().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let Some(p) = file() else { return Vec::new() };
+    read_file_from(&p)
+}
+
+pub(crate) fn read_file_from(path: &Path) -> Vec<Visit> {
+    let text = match rf_core::read_config(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            rf_core::backup_corrupt(path);
+            return Vec::new();
+        }
+        Err(e) => {
+            log::warn!("folder history load {}: {e}", path.display());
+            return Vec::new();
+        }
+    };
+    match serde_json::from_str::<Vec<Visit>>(text.trim_start_matches('\u{feff}')) {
+        Ok(v) => v,
+        Err(e) => {
+            log::warn!("folder history parse {}: {e}", path.display());
+            rf_core::backup_corrupt(path);
+            Vec::new()
+        }
+    }
 }
 
 fn loaded(st: &mut Store) -> &mut Vec<Visit> {

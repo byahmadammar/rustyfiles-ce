@@ -5382,6 +5382,7 @@ fn absorb_no_shell(r: anyhow::Result<bool>, items: usize, left: &mut usize) -> a
 // folder is exactly the jobs that were cut off.
 
 static JOURNAL_DIR: OnceLock<PathBuf> = OnceLock::new();
+static LEGACY_JOURNAL_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 /// Finished-file records are flushed to disk at most this often (a lost one only means that
 /// file is checked again on resume).
 const JOURNAL_SYNC: Duration = Duration::from_millis(250);
@@ -5390,6 +5391,59 @@ const JOURNAL_SYNC: Duration = Duration::from_millis(250);
 pub fn set_journal_dir(dir: PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
     let _ = JOURNAL_DIR.set(dir);
+}
+
+/// Sets the durable local `Recovery\` directory and optional backward-compatible legacy CE journal dirs.
+pub fn set_recovery_dirs(primary: PathBuf, legacy: Vec<PathBuf>) {
+    let _ = std::fs::create_dir_all(&primary);
+    let _ = JOURNAL_DIR.set(primary);
+    let _ = LEGACY_JOURNAL_DIRS.set(legacy);
+}
+
+/// Returns the active durable recovery directory, if configured.
+pub fn journal_dir() -> Option<PathBuf> {
+    JOURNAL_DIR.get().cloned()
+}
+
+/// Counts unresolved recovery journal files (`.jrn` and `.rnj`) in `dir`.
+pub fn unresolved_recovery_count(dir: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .filter(|e| {
+            matches!(
+                e.path().extension().and_then(|x| x.to_str()),
+                Some("jrn") | Some("rnj")
+            )
+        })
+        .count()
+}
+
+/// Returns total unresolved recovery records across primary `Recovery\` and legacy CE dirs.
+pub fn total_unresolved_recovery_count() -> usize {
+    let mut seen = HashSet::new();
+    let mut count = 0usize;
+    let mut check_dir = |dir: &Path| {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
+                    let key = p.canonicalize().unwrap_or(p);
+                    if seen.insert(key) {
+                        count += 1;
+                    }
+                }
+            }
+        }
+    };
+    if let Some(dir) = JOURNAL_DIR.get() {
+        check_dir(dir);
+    }
+    if let Some(legacy) = LEGACY_JOURNAL_DIRS.get() {
+        for dir in legacy {
+            check_dir(dir);
+        }
+    }
+    count
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5838,20 +5892,40 @@ fn load(path: &Path) -> Option<Loaded> {
 
 /// Jobs left unfinished by an earlier run. Journals that never got past planning (nothing was
 /// copied) are removed; journals still open (a running job, maybe in another window's process)
-/// are left alone.
+/// are left alone. Scans both the primary durable `Recovery\` dir and legacy CE journal dirs.
 pub fn interrupted() -> Vec<Interrupted> {
-    let Some(dir) = JOURNAL_DIR.get() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut out = Vec::new();
-    for e in rd.flatten() {
-        let path = e.path();
-        if path.extension().and_then(|x| x.to_str()) != Some("jrn") || crate::journal::in_use(&path) {
-            continue;
+    let mut dirs = Vec::new();
+    if let Some(dir) = JOURNAL_DIR.get() {
+        dirs.push(dir.clone());
+    }
+    if let Some(legacy) = LEGACY_JOURNAL_DIRS.get() {
+        for d in legacy {
+            if !dirs.contains(d) {
+                dirs.push(d.clone());
+            }
         }
-        match load(&path) {
-            Some(l) => out.push(l.info),
-            None => {
-                let _ = std::fs::remove_file(&path);
+    }
+    if dirs.is_empty() {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("jrn") || crate::journal::in_use(&path) {
+                continue;
+            }
+            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            match load(&path) {
+                Some(l) => out.push(l.info),
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
     }
@@ -5859,9 +5933,296 @@ pub fn interrupted() -> Vec<Interrupted> {
     out
 }
 
-/// Forget an interrupted job (what it copied stays).
+/// Outcome of [`discard_safely`] when rolling back and cleaning up an interrupted journal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscardOutcome {
+    pub already_gone: bool,
+    pub rolled_back: usize,
+    pub cleaned_partials: usize,
+    pub pruned_stage_dirs: usize,
+    /// Pairs `(original_dst, preserved_copy)` where destination changed since interruption so both
+    /// versions were kept untouched instead of overwriting.
+    pub preserved_conflicts: Vec<(PathBuf, PathBuf)>,
+    /// Any errors encountered; when non-empty the `.jrn` file is KEPT so recovery state is never lost.
+    pub errors: Vec<String>,
+    pub journal_removed: bool,
+}
+
+fn free_sibling_recovery_path(dst: &Path) -> PathBuf {
+    let parent = dst.parent().unwrap_or_else(|| Path::new("."));
+    let stem = dst.file_stem().and_then(|s| s.to_str()).unwrap_or("recovered");
+    let ext = dst.extension().and_then(|e| e.to_str());
+    for n in 1..10_000u32 {
+        let name = match ext {
+            Some(e) if !e.is_empty() => format!("{stem}.rf-recovered-{n}.{e}"),
+            _ => format!("{stem}.rf-recovered-{n}"),
+        };
+        let cand = parent.join(name);
+        if std::fs::symlink_metadata(&cand).is_err() {
+            return cand;
+        }
+    }
+    parent.join(format!("{stem}.rf-recovered-{}", std::process::id()))
+}
+
+fn is_rfstage_dir(p: &Path) -> bool {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|s| s.starts_with(".rfstage-"))
+}
+
+/// Safely discard an interrupted job:
+/// - Idempotent: returns `already_gone = true` if the journal no longer exists.
+/// - Rolls back every unresolved `"RA"` replace-aside original to its original `dst` if `dst` is free.
+/// - If `dst` changed since interruption (or is occupied), preserves BOTH versions safely by keeping
+///   the original aside file (or moving it to a `.rf-recovered-N` sibling) and reporting it in
+///   `preserved_conflicts`.
+/// - Deletes owned `.rfpart` partials recorded in `"T"` / `"TR"` only when inode still matches.
+/// - Prunes now-empty `.rfstage-*` staging directories non-recursively.
+/// - Deletes the `.jrn` file only if no unrecoverable error occurred.
+pub fn discard_safely(journal: &Path) -> DiscardOutcome {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    const FILE_READ_DATA_RAW: u32 = 0x0001;
+    const DELETE_RAW: u32 = 0x0001_0000;
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const FILE_WRITE_ATTRIBUTES_RAW: u32 = 0x0100;
+    const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+
+    let mut out = DiscardOutcome::default();
+    if std::fs::symlink_metadata(journal).is_err() {
+        out.already_gone = true;
+        return out;
+    }
+    let records = match crate::journal::read(journal) {
+        Ok(r) => r,
+        Err(e) => {
+            out.errors.push(format!("failed reading journal '{}': {e}", journal.display()));
+            return out;
+        }
+    };
+
+    let mut pending_ra: HashMap<usize, (PathBuf, PendingReplaceAside)> = HashMap::new();
+    let mut recorded_partials: HashMap<usize, (Vec<PathBuf>, (u32, u32, u32))> = HashMap::new();
+    let mut stage_dirs: HashSet<PathBuf> = HashSet::new();
+
+    for r in &records {
+        match (r.first().map(String::as_str), r.len()) {
+            (Some("RA"), 7) => {
+                if let (Ok(ix), Some(approved_target_id), Ok(orig_attrs), Some(commit_id)) = (
+                    r[1].parse::<usize>(),
+                    decode_opt_node_id(&r[4]),
+                    r[5].parse::<u32>(),
+                    decode_opt_node_id(&r[6]),
+                ) {
+                    let dst = PathBuf::from(&r[2]);
+                    let aside_path = PathBuf::from(&r[3]);
+                    if let Some(p) = aside_path.parent().filter(|p| is_rfstage_dir(p)) {
+                        stage_dirs.insert(p.to_path_buf());
+                    }
+                    pending_ra.insert(
+                        ix,
+                        (
+                            dst,
+                            PendingReplaceAside {
+                                aside_path,
+                                approved_target_id,
+                                orig_attrs,
+                                commit_id,
+                            },
+                        ),
+                    );
+                }
+            }
+            (Some("RC"), 2) => {
+                if let Ok(ix) = r[1].parse::<usize>() {
+                    pending_ra.remove(&ix);
+                }
+            }
+            (Some("T"), 4) => {
+                if let Ok(ix) = r[1].parse::<usize>() {
+                    let mut it = r[3].split(':');
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
+                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
+                    {
+                        let p = PathBuf::from(&r[2]);
+                        if let Some(parent) = p.parent().filter(|d| is_rfstage_dir(d)) {
+                            stage_dirs.insert(parent.to_path_buf());
+                        }
+                        recorded_partials.insert(ix, (vec![p], (vol, hi, lo)));
+                    }
+                }
+            }
+            (Some("TR"), 5) => {
+                if let Ok(ix) = r[1].parse::<usize>() {
+                    let mut it = r[4].split(':');
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
+                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
+                    {
+                        let new_p = PathBuf::from(&r[3]);
+                        let old_p = PathBuf::from(&r[2]);
+                        for cand in [&new_p, &old_p] {
+                            if let Some(parent) = cand.parent().filter(|d| is_rfstage_dir(d)) {
+                                stage_dirs.insert(parent.to_path_buf());
+                            }
+                        }
+                        recorded_partials.insert(ix, (vec![new_p, old_p], (vol, hi, lo)));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // 1. Roll back unresolved "RA" replace-aside originals (never overwrite changed destination).
+    for (_ix, (dst, ra)) in pending_ra {
+        let aside_open = std::fs::OpenOptions::new()
+            .access_mode(
+                FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
+            )
+            .share_mode(1)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+            .open(&ra.aside_path);
+
+        let aside_handle = match aside_open {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                out.errors.push(format!(
+                    "could not open replace-aside original '{}' for rollback: {e}",
+                    ra.aside_path.display()
+                ));
+                continue;
+            }
+            Ok(f) => f,
+        };
+
+        let actual_id = match node_identity_of_handle(&aside_handle) {
+            Ok(id) => id,
+            Err(e) => {
+                out.errors.push(format!(
+                    "could not verify identity of replace-aside '{}': {e}",
+                    ra.aside_path.display()
+                ));
+                continue;
+            }
+        };
+        if actual_id != ra.approved_target_id {
+            out.preserved_conflicts.push((dst, ra.aside_path));
+            continue;
+        }
+
+        let mut aside_info = BY_HANDLE_FILE_INFORMATION::default();
+        let cur_attrs = if unsafe {
+            GetFileInformationByHandle(HANDLE(aside_handle.as_raw_handle()), &mut aside_info)
+        }
+        .is_ok()
+        {
+            aside_info.dwFileAttributes
+        } else {
+            ra.orig_attrs
+        };
+
+        match probe_path(&dst, false) {
+            ProbeState::NotFound => {
+                if let Err(ce) = clear_readonly_on_handle_checked(&aside_handle, cur_attrs) {
+                    out.errors.push(format!("failed clearing readonly on '{}': {ce}", ra.aside_path.display()));
+                    continue;
+                }
+                match rename_handle_no_replace(&aside_handle, &dst) {
+                    Ok(()) => {
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        out.rolled_back += 1;
+                    }
+                    Err(re) => {
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        out.errors.push(format!(
+                            "failed restoring '{}' to '{}': {re}",
+                            ra.aside_path.display(),
+                            dst.display()
+                        ));
+                    }
+                }
+            }
+            _ => {
+                // Destination exists (either commit_id or changed/unrelated occupant).
+                // Preserve BOTH versions safely; never overwrite `dst`.
+                let _ = clear_readonly_on_handle_checked(&aside_handle, cur_attrs);
+                let sibling = free_sibling_recovery_path(&dst);
+                match rename_handle_no_replace(&aside_handle, &sibling) {
+                    Ok(()) => {
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        out.preserved_conflicts.push((dst, sibling));
+                    }
+                    Err(_) => {
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        out.preserved_conflicts.push((dst, ra.aside_path));
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Clean up owned `.rfpart` partials ONLY if inode matches what this journal created.
+    for (_ix, (cands, expected_inode)) in recorded_partials {
+        for cand in cands {
+            if let Ok(actual) = plain_file_inode(&cand)
+                && actual == expected_inode
+            {
+                if let Ok(h) = std::fs::OpenOptions::new()
+                    .access_mode(DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
+                    .share_mode(1)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+                    .open(&cand)
+                {
+                    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+                    let attrs = if unsafe {
+                        GetFileInformationByHandle(HANDLE(h.as_raw_handle()), &mut info)
+                    }
+                    .is_ok()
+                    {
+                        info.dwFileAttributes
+                    } else {
+                        0
+                    };
+                    if dispose_handle_checked(&h, attrs).is_ok() {
+                        out.cleaned_partials += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Remove empty `.rfstage-*` staging directories non-recursively.
+    for dir in stage_dirs {
+        if std::fs::remove_dir(&dir).is_ok() {
+            out.pruned_stage_dirs += 1;
+        }
+    }
+
+    // 4. Only remove `.jrn` when rollback/cleanup had zero unrecoverable errors.
+    if out.errors.is_empty() {
+        match std::fs::remove_file(journal) {
+            Ok(()) => out.journal_removed = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                out.already_gone = true;
+                out.journal_removed = true;
+            }
+            Err(e) => {
+                out.errors.push(format!("failed removing journal '{}': {e}", journal.display()));
+            }
+        }
+    }
+    out
+}
+
+/// Forget an interrupted job safely (rolls back `"RA"` originals and cleans owned `.rfpart` files).
 pub fn discard(journal: &Path) {
-    let _ = std::fs::remove_file(journal);
+    let _ = discard_safely(journal);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12420,6 +12781,72 @@ mod tests {
         count.set(0);
         assert!(settle_room(|| { let c = count.get(); count.set(c + 1); (c < 2).then_some(5) }, |_| NoRoom::Retry));
         assert_eq!(count.get(), 3);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn discard_safely_rolls_back_ra_cleans_partials_and_preserves_changed_dest() {
+        let base = base("discard-safely-ra");
+        let dst_dir = base.join("dst");
+        let stage_dir = dst_dir.join(".rfstage-test-1");
+        let jrn_dir = base.join("Recovery");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        std::fs::create_dir_all(&jrn_dir).unwrap();
+
+        // Case 1: `dst` missing -> aside file is rolled back cleanly + `.rfpart` deleted + `.rfstage-*` pruned.
+        let dst1 = dst_dir.join("orig.txt");
+        let aside1 = stage_dir.join("orig.aside");
+        std::fs::write(&aside1, b"ORIGINAL-1").unwrap();
+        let aside1_id = capture_node_identity(&aside1).unwrap();
+        let part1 = stage_dir.join("orig.rfpart");
+        std::fs::write(&part1, b"PARTIAL-1").unwrap();
+        let part1_inode = plain_file_inode(&part1).unwrap();
+        let jrn1 = jrn_dir.join("j1.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn1).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["T", "0", &ps(&part1), &format!("{}:{}:{}", part1_inode.0, part1_inode.1, part1_inode.2)]).unwrap();
+            w.record(&["RA", "0", &ps(&dst1), &ps(&aside1), &encode_opt_node_id(Some(aside1_id)), "32", "-"]).unwrap();
+            w.sync().unwrap();
+        }
+        let o1 = discard_safely(&jrn1);
+        assert_eq!(o1.rolled_back, 1);
+        assert_eq!(o1.cleaned_partials, 1);
+        assert_eq!(o1.pruned_stage_dirs, 1);
+        assert!(o1.journal_removed);
+        assert!(o1.errors.is_empty());
+        assert_eq!(std::fs::read(&dst1).unwrap(), b"ORIGINAL-1");
+        assert!(!part1.exists());
+        assert!(!stage_dir.exists());
+        // Idempotent second call:
+        let o1_again = discard_safely(&jrn1);
+        assert!(o1_again.already_gone);
+
+        // Case 2: `dst` occupied/changed since interruption -> BOTH versions preserved safely!
+        let stage_dir2 = dst_dir.join(".rfstage-test-2");
+        std::fs::create_dir_all(&stage_dir2).unwrap();
+        let dst2 = dst_dir.join("both.txt");
+        std::fs::write(&dst2, b"NEW-USER-EDIT").unwrap();
+        let aside2 = stage_dir2.join("both.aside");
+        std::fs::write(&aside2, b"ORIGINAL-2").unwrap();
+        let aside2_id = capture_node_identity(&aside2).unwrap();
+        let jrn2 = jrn_dir.join("j2.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn2).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["RA", "0", &ps(&dst2), &ps(&aside2), &encode_opt_node_id(Some(aside2_id)), "32", "-"]).unwrap();
+            w.sync().unwrap();
+        }
+        let o2 = discard_safely(&jrn2);
+        assert!(o2.errors.is_empty());
+        assert!(o2.journal_removed);
+        assert_eq!(o2.preserved_conflicts.len(), 1);
+        let (_, kept_path) = &o2.preserved_conflicts[0];
+        assert_eq!(std::fs::read(&dst2).unwrap(), b"NEW-USER-EDIT");
+        assert_eq!(std::fs::read(kept_path).unwrap(), b"ORIGINAL-2");
 
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -138,6 +138,87 @@ pub fn list(url: &str) -> std::io::Result<Vec<Entry>> {
     list_on(&conn, &u.path)
 }
 
+/// Checks whether a remote entry exists at `url` by listing its parent directory.
+pub fn exists(url: &str) -> std::io::Result<bool> {
+    let u = parsed(url)?;
+    if u.path == "/" {
+        return Ok(true);
+    }
+    let (parent, name) = match u.path.rsplit_once('/') {
+        Some(("", n)) => ("/", n),
+        Some((p, n)) => (p, n),
+        None => ("/", u.path.as_str()),
+    };
+    let (_s, conn) = connect(&u)?;
+    let entries = list_on(&conn, parent)?;
+    Ok(entries.iter().any(|e| e.name.as_ref() == name))
+}
+
+/// Computes the SHA-256 of a remote FTP file by reading it back into a temporary local file,
+/// only if its listed size is at most `max_bytes`. Returns `Ok(None)` when size is unknown or
+/// exceeds `max_bytes`.
+pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {
+    use sha2::{Digest, Sha256};
+    let u = parsed(url)?;
+    if u.path == "/" {
+        return Ok(None);
+    }
+    let (parent, name) = match u.path.rsplit_once('/') {
+        Some(("", n)) => ("/", n),
+        Some((p, n)) => (p, n),
+        None => ("/", u.path.as_str()),
+    };
+    let (_s, conn) = connect(&u)?;
+    let entries = list_on(&conn, parent)?;
+    let Some(entry) = entries.iter().find(|e| e.name.as_ref() == name && !e.is_dir()) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("remote file not found: {url}")));
+    };
+    if entry.size > max_bytes {
+        return Ok(None);
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let tmp = std::env::temp_dir().join(format!("rf-ftp-verify-{}-{nonce}.tmp", std::process::id()));
+    let remote = wide(&u.path);
+    let local = wide(&tmp);
+    let get_res = unsafe {
+        FtpGetFileW(
+            conn.0,
+            PCWSTR(remote.as_ptr()),
+            PCWSTR(local.as_ptr()),
+            false,
+            0,
+            FTP_TRANSFER_TYPE_BINARY.0 | INTERNET_FLAG_RELOAD,
+            None,
+        )
+    };
+    if let Err(e) = get_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(failed(crate::tr::tr("FTP indirme"), e));
+    }
+    let digest = (|| -> std::io::Result<[u8; 32]> {
+        let mut f = std::fs::File::open(&tmp)?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            let n = std::io::Read::read(&mut f, &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_bytes {
+                return Err(std::io::Error::other("remote file grew past verification limit"));
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok(hasher.finalize().into())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    digest.map(Some)
+}
+
 fn parsed(url: &str) -> std::io::Result<FtpUrl> {
     FtpUrl::parse(url).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, crate::tr::tr("geçersiz FTP adresi")))
 }

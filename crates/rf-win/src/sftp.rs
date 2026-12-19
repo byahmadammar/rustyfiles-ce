@@ -714,6 +714,61 @@ pub fn upload(local: &Path, dir_url: &str) -> std::io::Result<()> {
     on_server(dir_url, async |sftp, path| put(sftp, local, join(&path, &name)).await)
 }
 
+/// Checks whether a remote entry exists at `url`.
+pub fn exists(url: &str) -> std::io::Result<bool> {
+    on_server(url, async |sftp, path| {
+        match sftp.symlink_metadata(path.as_str()).await {
+            Ok(_) => Ok(true),
+            Err(russh_sftp::client::error::Error::Status(s))
+                if s.status_code == russh_sftp::protocol::StatusCode::NoSuchFile =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(sftp_error("SFTP stat", &path, e)),
+        }
+    })
+}
+
+/// Streams a remote SFTP file back to compute its SHA-256 digest (only when its size is at most
+/// `max_bytes`). Returns `Ok(None)` when size exceeds `max_bytes`.
+pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    on_server(url, async |sftp, path| {
+        let meta = sftp
+            .metadata(path.as_str())
+            .await
+            .map_err(|e| sftp_error("SFTP stat", &path, e))?;
+        if let Some(sz) = meta.size
+            && sz > max_bytes
+        {
+            return Ok(None);
+        }
+        let mut from = sftp
+            .open(path.as_str())
+            .await
+            .map_err(|e| sftp_error("SFTP verify", &path, e))?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            let n = from
+                .read(&mut buf)
+                .await
+                .map_err(|e| sftp_error("SFTP verify", &path, e))?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_bytes {
+                return Ok(None);
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok(Some(hasher.finalize().into()))
+    })
+}
+
 /// Uploads the local file or folder `local` into the remote folder `dir_url` (a folder with all it holds; one that is already
 /// there is written into).
 pub fn upload_tree(local: &Path, dir_url: &str) -> std::io::Result<()> {

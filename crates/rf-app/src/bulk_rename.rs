@@ -230,8 +230,51 @@ impl BulkRename {
     }
 }
 
-/// Executes the swap-safe plan; returns one message per failure.
+/// Executes the swap-safe plan and records ONE atomic `UndoOp::BatchRenamed` entry plus a
+/// durable `<Recovery>\rename-<pid>-<ts>.rnj` recovery journal. Returns one message per failure.
 pub(crate) fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec<String> {
+    let (errors, succeeded) = execute_plan_internal(dir, pairs);
+    if !succeeded.is_empty() {
+        if succeeded.len() == 1 {
+            let (from, to) = &succeeded[0];
+            crate::undo::push(crate::undo::UndoOp::Renamed {
+                from: dir.join(from),
+                to: dir.join(to),
+            });
+        } else {
+            crate::undo::push(crate::undo::UndoOp::BatchRenamed {
+                dir: dir.to_path_buf(),
+                pairs: succeeded,
+            });
+        }
+    }
+    errors
+}
+
+/// Executes a swap-safe plan without pushing to the undo stack (used by `UndoOp::BatchRenamed`
+/// undo/redo handlers).
+pub(crate) fn run_plan_without_undo(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec<String> {
+    execute_plan_internal(dir, pairs).0
+}
+
+fn write_rename_journal(dir: &std::path::Path, steps: &[rename::Step]) -> Option<std::path::PathBuf> {
+    let rec_dir = rf_win::fastcopy::journal_dir().or_else(crate::settings::recovery_dir)?;
+    std::fs::create_dir_all(&rec_dir).ok()?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let path = rec_dir.join(format!("rename-{}-{ts}.rnj", std::process::id()));
+    let mut content = format!("D\t{}\n", dir.display());
+    for s in steps {
+        content.push_str(&format!("S\t{}\t{}\n", s.from, s.to));
+    }
+    let mut f = std::fs::File::create(&path).ok()?;
+    std::io::Write::write_all(&mut f, content.as_bytes()).ok()?;
+    f.sync_data().ok()?;
+    Some(path)
+}
+
+fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (Vec<String>, Vec<(String, String)>) {
     let pid = std::process::id();
     let tmp = |i: usize| {
         let mut n = 0;
@@ -245,6 +288,7 @@ pub(crate) fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec
     };
     let temps = std::cell::RefCell::new(std::collections::HashMap::<usize, String>::new());
     let steps = rename::plan(pairs, |i| temps.borrow_mut().entry(i).or_insert_with(|| tmp(i)).clone());
+    let journal_path = write_rename_journal(dir, &steps);
     let temp_names: HashSet<String> = temps.borrow().values().cloned().collect();
     let mut orig_of_tmp = std::collections::HashMap::<String, String>::new();
     for s in &steps {
@@ -253,6 +297,7 @@ pub(crate) fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec
         }
     }
     let mut errors = Vec::new();
+    let mut succeeded = Vec::new();
     let mut dead: HashSet<String> = HashSet::new(); // temp names that never got created
     for s in steps {
         if dead.contains(&s.from) {
@@ -271,10 +316,15 @@ pub(crate) fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec
             }
         } else if !temp_names.contains(&s.to) {
             let from = orig_of_tmp.get(&s.from).cloned().unwrap_or_else(|| s.from.clone());
-            crate::undo::push(crate::undo::UndoOp::Renamed { from: dir.join(from), to: dir.join(&s.to) });
+            succeeded.push((from, s.to.clone()));
         }
     }
-    errors
+    if errors.is_empty()
+        && let Some(jp) = journal_path
+    {
+        let _ = std::fs::remove_file(jp);
+    }
+    (errors, succeeded)
 }
 
 fn checkbox(id: &'static str, label: &'static str, on: bool, p: &Palette) -> Stateful<Div> {
@@ -656,6 +706,36 @@ mod tests {
         assert!(!errs.is_empty(), "locked swap must report errors");
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"alpha");
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"beta");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cyclic_75_file_batch_rename_roundtrips_via_single_undo_plan() {
+        let dir = std::env::temp_dir().join(format!("rf-bulkrename-75-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let n = 75usize;
+        let mut pairs = Vec::with_capacity(n);
+        for i in 0..n {
+            let src = format!("f{i:03}.txt");
+            let dst = format!("f{:03}.txt", (i + 1) % n);
+            std::fs::write(dir.join(&src), format!("payload-{i}")).unwrap();
+            pairs.push((src, dst));
+        }
+        let errs = super::run_plan_without_undo(&dir, &pairs);
+        assert!(errs.is_empty(), "forward cyclic 75-file rename failed: {errs:?}");
+        for i in 0..n {
+            let dst = format!("f{:03}.txt", (i + 1) % n);
+            assert_eq!(std::fs::read_to_string(dir.join(&dst)).unwrap(), format!("payload-{i}"));
+        }
+        // Single inverse pass restores every single file back to its original name/content.
+        let inv: Vec<(String, String)> = pairs.into_iter().map(|(a, b)| (b, a)).collect();
+        let errs = super::run_plan_without_undo(&dir, &inv);
+        assert!(errs.is_empty(), "inverse cyclic 75-file rename failed: {errs:?}");
+        for i in 0..n {
+            let src = format!("f{i:03}.txt");
+            assert_eq!(std::fs::read_to_string(dir.join(&src)).unwrap(), format!("payload-{i}"));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
