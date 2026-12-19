@@ -183,12 +183,22 @@ mod scans {
         // came to our taskband window), never a message of our own making
         // the relay's wait, the relay's no-wait (a message that arrives while the thread waits), and the taskband's
         assert_eq!(win.matches("SendMessageTimeoutW(").count(), 3);
+        let win_norm: String = win
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace("( ", "(")
+            .replace(" )", ")")
+            .replace(",)", ")");
         assert!(
-            win.contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam)")
+            win_norm
+                .contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam)")
         );
-        assert!(win.contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam), SMTO_ABORTIFHUNG, 0, None)"));
-        assert!(win.contains("SendMessageTimeoutW(hwnd_of(explorer), msg, wp, lp,"));
-        assert!(win.contains("PostMessageW(Some(hwnd_of(explorer)), msg, wp, lp)"));
+        assert!(win_norm.contains(
+            "SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam), SMTO_ABORTIFHUNG, 0, None)"
+        ));
+        assert!(win_norm.contains("SendMessageTimeoutW(hwnd_of(explorer), msg, wp, lp,"));
+        assert!(win_norm.contains("PostMessageW(Some(hwnd_of(explorer)), msg, wp, lp)"));
         // the broadcast is one call
         assert_eq!(
             win.matches("HWND_BROADCAST,").count(),

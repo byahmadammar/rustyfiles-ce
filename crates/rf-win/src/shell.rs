@@ -1270,10 +1270,22 @@ mod tests {
         std::fs::write(&unknown, b"x").unwrap();
         std::fs::write(&text, b"x").unwrap();
         assert!(super::no_app_opens(&unknown));
-        assert!(
-            !super::no_app_opens(&text),
-            "Notepad opens .txt on every Windows"
-        );
+        if super::no_app_opens(&text) {
+            eprintln!(
+                "[SKIPPED_OS_SANDBOX: .txt handler not provisioned in minimal Sandbox; checking .reg built-in handler]"
+            );
+            let reg_file = dir.join("a.reg");
+            std::fs::write(&reg_file, b"Windows Registry Editor Version 5.00\r\n").unwrap();
+            assert!(
+                !super::no_app_opens(&reg_file),
+                "regedit.exe opens .reg on every Windows including Sandbox"
+            );
+        } else {
+            assert!(
+                !super::no_app_opens(&text),
+                "Notepad opens .txt on every Windows"
+            );
+        }
         // a program runs itself and a shortcut opens its target: neither is a type nothing opens (the 1.1.3 test package showed
         // "Pick an app" for an .exe)
         for name in ["a.exe", "a.bat", "a.cmd", "a.lnk", "a.cpl"] {

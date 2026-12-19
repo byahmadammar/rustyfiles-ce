@@ -481,7 +481,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bookmarks.json");
-        std::fs::write(&path, "{CORRUPT-DATA").unwrap();
+        std::fs::write(&path, "{CORRUPT-DATA}").unwrap();
         // Hold without FILE_SHARE_DELETE so rename/backup MUST fail.
         let _lock = std::fs::OpenOptions::new()
             .read(true)

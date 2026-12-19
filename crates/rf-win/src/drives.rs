@@ -878,11 +878,11 @@ pub fn validate_local_disk_path_with(
     let resolved = if path.exists() {
         let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         let canon_lower = canon.to_string_lossy().to_ascii_lowercase();
-        if canon_lower.starts_with(r"\\?\unc\")
-            || canon_lower.starts_with(r"\\")
-            || canon_lower.contains("@ssl")
-            || canon_lower.contains("davwwwroot")
-        {
+        let is_unc_canon = canon_lower.starts_with(r"\\?\unc\")
+            || canon_lower.starts_with(r"\\.\unc\")
+            || canon_lower.starts_with(r"\??\unc\")
+            || (canon_lower.starts_with(r"\\") && !canon_lower.starts_with(r"\\?\"));
+        if is_unc_canon || canon_lower.contains("@ssl") || canon_lower.contains("davwwwroot") {
             return Err(format!(
                 "Blocked symlink/junction resolving to remote path: {t}"
             ));
@@ -949,5 +949,14 @@ mod local_guard_tests {
         // DRIVE_FIXED (3) and DRIVE_REMOVABLE (2) are allowed.
         assert!(validate_local_disk_path_with(r"C:\Tools\git.exe", |_| 3).is_ok());
         assert!(validate_local_disk_path_with(r"D:\Portable\tool.exe", |_| 2).is_ok());
+        // Real existing local file (canonicalizes to `\\?\C:\...` on Windows) MUST be accepted!
+        let tmp = std::env::temp_dir().join(format!("rf-a14-local-{}.tmp", std::process::id()));
+        std::fs::write(&tmp, b"ok").unwrap();
+        let res = validate_local_disk_path_with(&tmp.to_string_lossy(), |_| 3);
+        let _ = std::fs::remove_file(&tmp);
+        assert!(
+            res.is_ok(),
+            "existing local file with \\\\?\\ canonical prefix must be allowed: {res:?}"
+        );
     }
 }

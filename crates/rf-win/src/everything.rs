@@ -654,10 +654,31 @@ pub fn peek_cached_detailed_status() -> (Option<EverythingStatus>, bool) {
 /// Refreshes the cached Everything [`StatusInfo`] and detailed status synchronously on a background
 /// worker thread and returns `true` when the observed status changed since the previous snapshot.
 pub fn refresh_cached_status() -> bool {
-    let detailed = detailed_status();
-    let next = match &detailed {
-        EverythingStatus::Ready(info) | EverythingStatus::DbLoading(info) => Some(info.clone()),
-        _ => probe_status_live(),
+    #[cfg(test)]
+    let (detailed, next) = if TEST_STATUS_PROBE.lock().is_some() {
+        let info = probe_status_live();
+        let det = match &info {
+            Some(i) if i.db_loaded => EverythingStatus::Ready(i.clone()),
+            Some(i) => EverythingStatus::DbLoading(i.clone()),
+            None => EverythingStatus::NotRunning,
+        };
+        (det, info)
+    } else {
+        let det = detailed_status();
+        let info = match &det {
+            EverythingStatus::Ready(i) | EverythingStatus::DbLoading(i) => Some(i.clone()),
+            _ => probe_status_live(),
+        };
+        (det, info)
+    };
+    #[cfg(not(test))]
+    let (detailed, next) = {
+        let det = detailed_status();
+        let info = match &det {
+            EverythingStatus::Ready(i) | EverythingStatus::DbLoading(i) => Some(i.clone()),
+            _ => probe_status_live(),
+        };
+        (det, info)
     };
     *CACHED_DETAILED_STATUS.lock() = Some((Instant::now(), detailed));
     let mut guard = CACHED_STATUS.lock();
@@ -4730,10 +4751,12 @@ mod tests {
             fn drop(&mut self) {
                 *TEST_STATUS_PROBE.lock() = None;
                 *CACHED_STATUS.lock() = None;
+                *CACHED_DETAILED_STATUS.lock() = None;
             }
         }
         let _reset = ResetStatusHook;
         *CACHED_STATUS.lock() = None;
+        *CACHED_DETAILED_STATUS.lock() = None;
 
         // 1. Synthetic slow peer (`450 ms` IPC + Authenticode stall):
         //    `peek_is_ready_nonblocking()` and `peek_cached_status()` MUST return on the UI thread

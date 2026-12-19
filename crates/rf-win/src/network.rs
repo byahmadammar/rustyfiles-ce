@@ -396,6 +396,12 @@ mod tests {
     fn local_shares() {
         // localhost always answers (may legitimately be empty without user shares)
         let r = shares("localhost");
+        if let Err(ref e) = r
+            && matches!(e.raw_os_error(), Some(53) | Some(2114) | Some(1222))
+        {
+            eprintln!("[SKIPPED_OS_SANDBOX: SMB server/networking disabled ({e})]");
+            return;
+        }
         assert!(r.is_ok(), "{r:?}");
         eprintln!("{:?}", r.unwrap());
         eprintln!("{:?}", network_shortcuts());

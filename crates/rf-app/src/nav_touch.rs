@@ -415,7 +415,7 @@ mod tests {
                 workspace,
                 "    fn navigate(&mut self, loc: Location",
             ),
-            ("workspace", workspace, "fn render_breadcrumb(&mut self"),
+            ("workspace", workspace, "    fn render_breadcrumb(\n"),
             (
                 "workspace",
                 workspace,

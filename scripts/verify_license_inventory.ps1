@@ -57,7 +57,7 @@ if (-not $cargoExe) {
 }
 
 if ($cargoExe) {
-    $cargoPath = if ($cargoExe.Source) { $cargoExe.Source } else { $cargoExe.FullName }
+    $cargoPath = if ($cargoExe -is [System.Management.Automation.CommandInfo]) { $cargoExe.Source } else { $cargoExe.FullName }
     $manifestPath = Join-Path $RepoRoot "Cargo.toml"
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"

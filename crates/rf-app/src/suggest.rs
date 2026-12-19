@@ -167,6 +167,7 @@ mod tests {
             first_start_ms: NOW - days * DAY_MS,
             starts,
             quick_setup_closed: true,
+            run_in_background: true,
             ..Default::default()
         }
     }

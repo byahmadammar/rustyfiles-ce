@@ -253,6 +253,7 @@ mod tests {
         // (the seasonal offer answered, whatever today is)
         s.seasonal_strip_seen = super::season_stamp().unwrap_or_default();
         assert_eq!(due(&s, false), None);
+        s.run_in_background = true;
         s.background_notice_due = true;
         s.live_wallpaper_notice_due = true;
         assert_eq!(due(&s, false), Some(Notice::LiveWallpaper));

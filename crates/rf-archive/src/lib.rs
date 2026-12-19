@@ -6494,7 +6494,16 @@ mod tests {
         assert!(!listed.is_empty(), "tracked solid RAR must contain entries");
         let enc = base.join("rar4-enc.rar");
         assert!(enc.exists(), "tracked encrypted RAR fixture must exist");
-        let err = list(&enc).unwrap_err();
+        let enc_entries = list(&enc).expect("non-header-encrypted RAR4 fixture lists entries");
+        assert!(
+            !enc_entries.is_empty() && enc_entries.iter().all(|e| e.encrypted),
+            "every entry in rar4-enc.rar must report encrypted=true: {enc_entries:?}"
+        );
+        let tmp_dir = std::env::temp_dir().join(format!("rf-rar4-enc-a03-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let err = extract(&enc, &tmp_dir, &mut |_| {}, &|| false).unwrap_err();
+        let _ = std::fs::remove_dir_all(&tmp_dir);
         assert!(
             err.downcast_ref::<PasswordError>().is_some()
                 || err.to_string().to_lowercase().contains("parola")
