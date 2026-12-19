@@ -239,6 +239,26 @@ pub fn find_existing_targets(
     Ok(existing)
 }
 
+/// Strips any `user[:pass]@` credentials from a remote URL or authority string before
+/// emitting it in errors or diagnostics, returning `scheme://host[:port]/path` (or
+/// `host[:port]/path` for bare authority strings). Handles passwords containing `@`, `:`,
+/// `%40`, and Windows backslashes by splitting the authority before `/`, `?`, or `#` and
+/// discarding everything up to the last `@` within the authority segment.
+pub fn redact_remote_url(url: &str) -> String {
+    let normalized = url.replace('\\', "/");
+    let (prefix, rest) = match normalized.find("://") {
+        Some(idx) => (&normalized[..idx + 3], &normalized[idx + 3..]),
+        None => ("", normalized.as_str()),
+    };
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, suffix) = rest.split_at(auth_end);
+    let hostport = match authority.rfind('@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    format!("{prefix}{hostport}{suffix}")
+}
+
 /// Joins a child name onto an FTP or SFTP directory URL.
 pub fn child_url(dir_url: &str, name: &str) -> String {
     format!(
@@ -464,7 +484,8 @@ fn upload_and_verify_item_with(
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::NotFound,
                     format!(
-                        "empty directory missing on remote server after creation: {remote_url}"
+                        "empty directory missing on remote server after creation: {}",
+                        redact_remote_url(&remote_url)
                     ),
                 ));
             }
@@ -877,5 +898,73 @@ mod tests {
             "ftp://h:21/dir/a.txt"
         );
         assert_eq!(child_url("sftp://h/pub", "b.bin"), "sftp://h/pub/b.bin");
+    }
+
+    #[test]
+    fn p1_01_redact_remote_url_strips_userinfo_with_special_chars() {
+        assert_eq!(
+            redact_remote_url("ftp://user:p@ss:123@host.example:2121/pub/file.bin"),
+            "ftp://host.example:2121/pub/file.bin"
+        );
+        assert_eq!(
+            redact_remote_url("sftp://synth_user:p@ss:123%40sec@127.0.0.1:22/dir/sub"),
+            "sftp://127.0.0.1:22/dir/sub"
+        );
+        assert_eq!(
+            redact_remote_url(r"ftp://synth_user:p@ss:123@127.0.0.1:21\dir\file.txt"),
+            "ftp://127.0.0.1:21/dir/file.txt"
+        );
+        assert_eq!(
+            redact_remote_url("ftp://only_user@host.example/path"),
+            "ftp://host.example/path"
+        );
+        assert_eq!(
+            redact_remote_url("ftp://host.example:21/dir/a@b.txt"),
+            "ftp://host.example:21/dir/a@b.txt"
+        );
+        assert_eq!(
+            redact_remote_url("ftp://user:p@ss@host.example?x=1"),
+            "ftp://host.example?x=1"
+        );
+        assert_eq!(
+            redact_remote_url("user:p@ss:123@host.example:21/path"),
+            "host.example:21/path"
+        );
+    }
+
+    #[test]
+    fn p1_01_missing_empty_dir_error_redacts_credentials() {
+        let root = test_root("p1-01-empty-dir-redact");
+        let empty = root.join("empty_sub");
+        std::fs::create_dir_all(&empty).unwrap();
+
+        let user_tok = "SYNTH_USER_ALPHA_77";
+        let pass_tok = "p@ss:123%40SYNTH_SECRET_OMEGA_99";
+        let dest = format!("sftp://{user_tok}:{pass_tok}@mock.local:2222/out");
+
+        let mut mock_drop = MockRemote::new();
+        mock_drop.drop_empty_dir = true;
+        let err =
+            upload_and_verify_batch_with(&mut mock_drop, &[empty], &dest, MAX_REMOTE_VERIFY_BYTES)
+                .expect_err("missing remote empty dir must fail verification");
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        let msg = err.to_string();
+        assert!(msg.contains("empty directory missing"), "{msg}");
+        assert!(
+            msg.contains("sftp://mock.local:2222/out/empty_sub"),
+            "{msg}"
+        );
+        assert!(!msg.contains(user_tok), "username leaked in error: {msg}");
+        assert!(!msg.contains(pass_tok), "password leaked in error: {msg}");
+        assert!(
+            !msg.contains("SYNTH_SECRET_OMEGA_99"),
+            "secret leaked: {msg}"
+        );
+        assert!(!msg.contains("p@ss"), "password fragment leaked: {msg}");
+        assert!(
+            !msg.contains("%40"),
+            "encoded password fragment leaked: {msg}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

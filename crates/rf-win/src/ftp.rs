@@ -18,7 +18,7 @@ use windows::core::PCWSTR;
 
 use crate::wide::wide;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FtpUrl {
     pub host: String,
     pub port: u16,
@@ -26,6 +26,18 @@ pub struct FtpUrl {
     pub pass: Option<String>,
     /// Always starts with '/', no trailing '/' except for the root.
     pub path: String,
+}
+
+impl std::fmt::Debug for FtpUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FtpUrl")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user.as_ref().map(|_| "[redacted]"))
+            .field("pass", &self.pass.as_ref().map(|_| "[redacted]"))
+            .field("path", &self.path)
+            .finish()
+    }
 }
 
 pub fn is_ftp(p: &Path) -> bool {
@@ -266,7 +278,10 @@ pub fn upload_file_handle_hashed_with_policy(
     if pre_entries.iter().any(|e| e.name.as_ref() == target_name) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("remote target already exists: {remote_file_url}"),
+            format!(
+                "remote target already exists: {}",
+                crate::remote::redact_remote_url(remote_file_url)
+            ),
         ));
     }
     if policy == FtpPublishPolicy::RejectUnguaranteedAutomatic {
@@ -384,7 +399,8 @@ pub fn upload_file_handle_hashed_with_policy(
             std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 format!(
-                    "remote target appeared during FTP upload; publication aborted: {remote_file_url}"
+                    "remote target appeared during FTP upload; publication aborted: {}",
+                    crate::remote::redact_remote_url(remote_file_url)
                 ),
             ),
         ));
@@ -428,7 +444,10 @@ pub fn create_empty_file_exclusive(dir_url: &str, name: &str) -> std::io::Result
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("remote file already exists: {target_url}"),
+            format!(
+                "remote file already exists: {}",
+                crate::remote::redact_remote_url(&target_url)
+            ),
         ));
     }
     let stage_path = stage_remote_path(parent, target_name);
@@ -456,7 +475,10 @@ pub fn create_empty_file_exclusive(dir_url: &str, name: &str) -> std::io::Result
         let _ = unsafe { FtpDeleteFileW(conn.0, PCWSTR(stage_w.as_ptr())) };
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("remote file appeared concurrently: {target_url}"),
+            format!(
+                "remote file appeared concurrently: {}",
+                crate::remote::redact_remote_url(&target_url)
+            ),
         ));
     }
     let final_w = wide(&u.path);
@@ -489,7 +511,10 @@ pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[
     else {
         return Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
-            format!("remote file not found: {url}"),
+            format!(
+                "remote file not found: {}",
+                crate::remote::redact_remote_url(url)
+            ),
         ));
     };
     if entry.size > max_bytes {
@@ -965,9 +990,10 @@ mod a04_loopback_ftp_tests {
 
     /// Minimal deterministic RFC 959 loopback FTP server supporting PASSIVE uploads/downloads,
     /// MLSD/LIST, RNFR/RNTO (strict non-clobbering), DELE, and zero-network `127.0.0.1` testing.
-    fn spawn_loopback_ftp(
+    fn spawn_loopback_ftp_with_hooks(
         initial_files: Vec<(String, Vec<u8>)>,
         inject_race_on_rnto: Option<(String, Vec<u8>)>,
+        inject_appear_on_stor: Option<(String, Vec<u8>)>,
     ) -> (
         u16,
         Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>,
@@ -979,10 +1005,11 @@ mod a04_loopback_ftp_tests {
         let ctrl = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = ctrl.local_addr().unwrap().port();
         let handle = std::thread::spawn(move || {
-            for conn in ctrl.incoming().take(12) {
+            for conn in ctrl.incoming().take(16) {
                 let Ok(mut stream) = conn else { break };
                 let st = store.clone();
                 let race = inject_race_on_rnto.clone();
+                let stor_race = inject_appear_on_stor.clone();
                 std::thread::spawn(move || {
                     let _ = stream.write_all(b"220 RF-Loopback-FTP Ready\r\n");
                     let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -1058,7 +1085,11 @@ mod a04_loopback_ftp_tests {
                                 if let Ok((mut data, _)) = l.accept() {
                                     let mut buf = Vec::new();
                                     let _ = data.read_to_end(&mut buf);
-                                    st.lock().unwrap().insert(key, buf);
+                                    let mut map = st.lock().unwrap();
+                                    map.insert(key, buf);
+                                    if let Some((ref aname, ref abytes)) = stor_race {
+                                        map.entry(aname.clone()).or_insert_with(|| abytes.clone());
+                                    }
                                 }
                                 let _ = stream.write_all(b"226 Stored\r\n");
                             }
@@ -1123,6 +1154,126 @@ mod a04_loopback_ftp_tests {
             }
         });
         (port, store_ret, handle)
+    }
+
+    fn spawn_loopback_ftp(
+        initial_files: Vec<(String, Vec<u8>)>,
+        inject_race_on_rnto: Option<(String, Vec<u8>)>,
+    ) -> (
+        u16,
+        Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+        std::thread::JoinHandle<()>,
+    ) {
+        spawn_loopback_ftp_with_hooks(initial_files, inject_race_on_rnto, None)
+    }
+
+    #[test]
+    fn p1_01_ftp_errors_and_debug_redact_credentials_with_special_chars() {
+        let user_tok = "SYNTH_FTP_USER_88";
+        let pass_tok = "p@ss:123%40SYNTH_FTP_SECRET_99";
+        let parsed_url = FtpUrl::parse(&format!(
+            "ftp://{user_tok}:{pass_tok}@127.0.0.1:2121/pub/file.bin"
+        ))
+        .expect("parse ftp url with special password chars");
+        assert_eq!(parsed_url.user.as_deref(), Some(user_tok));
+        assert_eq!(parsed_url.pass.as_deref(), Some(pass_tok));
+        let dbg = format!("{parsed_url:?}");
+        assert!(!dbg.contains(user_tok), "Debug leaked user: {dbg}");
+        assert!(!dbg.contains(pass_tok), "Debug leaked pass: {dbg}");
+        assert!(
+            !dbg.contains("SYNTH_FTP_SECRET_99"),
+            "Debug leaked secret: {dbg}"
+        );
+
+        let local_root =
+            std::env::temp_dir().join(format!("rf-p1-01-ftp-redact-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&local_root);
+        std::fs::create_dir_all(&local_root).unwrap();
+        let src = local_root.join("payload.bin");
+        std::fs::write(&src, b"P1-01-REDACTION-PAYLOAD").unwrap();
+
+        let (port, store, _srv) = spawn_loopback_ftp_with_hooks(
+            vec![("existing.bin".into(), b"KEEP-EXISTING".to_vec())],
+            None,
+            Some(("mid_race.bin".into(), b"APPEARED-MID-UPLOAD".to_vec())),
+        );
+        let assert_clean_err = |err: &std::io::Error, expected_substr: &str, expected_url: &str| {
+            let msg = err.to_string();
+            assert!(
+                msg.contains(expected_substr),
+                "expected reason {expected_substr:?} in {msg:?}"
+            );
+            assert!(
+                msg.contains(expected_url),
+                "expected redacted url {expected_url:?} in {msg:?}"
+            );
+            for forbidden in [user_tok, pass_tok, "SYNTH_FTP_SECRET_99", "p@ss", "%40"] {
+                assert!(
+                    !msg.contains(forbidden),
+                    "credential token {forbidden:?} leaked in error: {msg:?}"
+                );
+            }
+        };
+
+        // 1. Pre-existing target collision (ftp.rs:265-270)
+        let mut f = std::fs::File::open(&src).unwrap();
+        let err_exist = upload_file_handle_hashed(
+            &mut f,
+            &format!("ftp://{user_tok}:{pass_tok}@127.0.0.1:{port}/existing.bin"),
+        )
+        .unwrap_err();
+        assert_eq!(err_exist.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_clean_err(
+            &err_exist,
+            "remote target already exists",
+            &format!("ftp://127.0.0.1:{port}/existing.bin"),
+        );
+
+        // 2. Target appears mid-upload before final rename (ftp.rs:381-389)
+        let err_mid = upload_file_handle_hashed(
+            &mut f,
+            &format!("ftp://{user_tok}:{pass_tok}@127.0.0.1:{port}/mid_race.bin"),
+        )
+        .unwrap_err();
+        assert_eq!(err_mid.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_clean_err(
+            &err_mid,
+            "remote target appeared during FTP upload",
+            &format!("ftp://127.0.0.1:{port}/mid_race.bin"),
+        );
+        assert_eq!(
+            store.lock().unwrap()["mid_race.bin"],
+            b"APPEARED-MID-UPLOAD"
+        );
+
+        // 3. create_empty_file_exclusive collision (ftp.rs:431)
+        let err_empty = create_empty_file_exclusive(
+            &format!("ftp://{user_tok}:{pass_tok}@127.0.0.1:{port}/"),
+            "existing.bin",
+        )
+        .unwrap_err();
+        assert_eq!(err_empty.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_clean_err(
+            &err_empty,
+            "remote file already exists",
+            &format!("ftp://127.0.0.1:{port}/existing.bin"),
+        );
+
+        // 4. remote_file_sha256 missing target (ftp.rs:492)
+        let err_missing = remote_file_sha256(
+            &format!("ftp://{user_tok}:{pass_tok}@127.0.0.1:{port}/missing.bin"),
+            1 << 20,
+        )
+        .unwrap_err();
+        assert_eq!(err_missing.kind(), std::io::ErrorKind::NotFound);
+        assert_clean_err(
+            &err_missing,
+            "remote file not found",
+            &format!("ftp://127.0.0.1:{port}/missing.bin"),
+        );
+
+        let _ = TcpStream::connect(("127.0.0.1", port));
+        let _ = std::fs::remove_dir_all(&local_root);
     }
 
     #[test]

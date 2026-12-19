@@ -10,7 +10,7 @@
 
 | Version / Branch | Classification | Notes |
 |---|---|---|
-| `v1.3.0-ce.2` (`ce-stable-development`) | **Unsigned Windows x64 Portable Beta (Pre-release)** | Checkpoint A-v3 data-integrity, recovery, Copy Undo ownership, archive `.rfaside` safety, Copy-only remote streaming, config/path hardening, and Portable privacy candidate (NOT Stable production-ready) |
+| `v1.3.0-ce.2` (`ce-1.3.0-beta.2` / `ce-stable-development`) | **GitHub Pre-release (Portable Beta 2 — Unsigned Windows x64)** | Checkpoint A-v3.1 data-integrity, recovery, Copy Undo ownership, archive `.rfaside` safety, Copy-only remote streaming with error URL redaction, config/path hardening, and Portable privacy beta (NOT Stable production-ready; maintain independent backups) |
 | `v1.3.0-ce.1` (published `ce-1.3.0-beta.1`) | **Superseded Beta** | Earlier portable beta; users should review known Beta 1 data-integrity fixes included in `v1.3.0-ce.2` |
 | `v1.2.2-ce.1` (`community-enhanced`) | **Historical Baseline** | Earlier `v1.2.2` baseline |
 | Older / unverified commits | Unsupported | Rebuild from audited source with `--locked --offline` |
@@ -47,7 +47,7 @@
 - **Bounded Shutdown Flush**: Active journals coordinate bounded flush barriers on shutdown and report unresolved flush failures explicitly.
 
 ### Remote Transfer, Configuration & Path Hardening
-- **Copy-Only FTP/SFTP & Zero Global `%TEMP%` Full-File Staging**: Remote Move never deletes local source files in this release. Uploads stream from open local handles. SFTP uses `CREATE | EXCLUDE` + non-clobbering v3 rename; plain WinINet FTP rejects unsafe automatic publication when exclusivity cannot be guaranteed.
+- **Copy-Only FTP/SFTP & Zero Global `%TEMP%` Full-File Staging**: Remote Move never deletes local source files in this release. Uploads stream from open local handles and strip any embedded URL credentials (`user:pass@`) from error messages. SFTP uses atomic `CREATE | EXCLUDE` staging plus non-clobbering SFTP v3 rename; standard WinINet FTP stages to a unique `.rfstage-*.part` sibling and checks remote name absence before and after upload prior to `RNFR`/`RNTO` rename, disclosing RFC 959 FTP's narrow protocol-level TOCTOU window under concurrent writers (use SFTP or a dedicated destination folder when strict server-side exclusivity is required).
 - **Backups & Unreadable Configs**: Backup snapshots reject foreign files/subdirs/reparse points, pin active restores against 5-slot rotation, and preserve unresolved `Recovery\` records on Privacy Reset. Unreadable locked/corrupt config files are never silently overwritten as empty.
 - **Local Path Guards**: Validates lexical path format (allowing valid local drives and `\\?\C:\...` extended local paths while rejecting UNC, extended UNC, device, and relative paths), drive type, and reparse points before potentially network-reaching metadata probes.
 
