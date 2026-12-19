@@ -24,7 +24,7 @@ use crate::wide::wide;
 /// the same reason: after an update the old main app that is still running sends `stop`, `reload` and `ping` to the name it knows, and
 /// a dock that listens under a new one would be deaf to it (and a second dock would be started beside it). Two sessions can still not
 /// meet, because every other session carries its number.
-const SESSION_SCOPED: &[&str] = &["rustyfiles-dock"];
+const SESSION_SCOPED: &[&str] = &["rustyfiles-ce-dock"];
 
 /// The sessions that keep the old, session-less names of the scoped groups.
 const LEGACY_SESSIONS: u32 = 1;
@@ -288,8 +288,8 @@ pub fn acquire(message: &str) -> Role {
 /// receives from, the user's.
 pub fn instance_name() -> String {
     match std::env::var("RUSTYFILES_INSTANCE") {
-        Ok(n) if !n.is_empty() => format!("rustyfiles-{n}"),
-        _ => "rustyfiles".to_string(),
+        Ok(n) if !n.is_empty() => format!("rustyfiles-ce-{n}"),
+        _ => "rustyfiles-ce".to_string(),
     }
 }
 
@@ -369,12 +369,30 @@ pub fn serve(on_message: impl Fn(String) + Send + Sync + 'static) {
 pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static) {
     let on_message = std::sync::Arc::new(on_message);
     let (_, pipe_name) = names_for(app);
+    let sid = crate::dock::startuser::current_sid();
     std::thread::Builder::new()
         .name("rf-instance-pipe".into())
         .spawn(move || {
+            use windows::Win32::Foundation::{HLOCAL, LocalFree};
+            use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+            use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+
+            let mut sd = PSECURITY_DESCRIPTOR::default();
+            let sd_ok = if let Some(ref sid) = sid {
+                let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
+                unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None) }.is_ok()
+            } else {
+                false
+            };
+            let sd_ptr = if sd_ok { sd.0 as usize } else { 0 };
             let w = wide(&pipe_name);
             let make = |first: bool| unsafe {
                 let access = if first { PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_INBOUND };
+                let attrs = SECURITY_ATTRIBUTES {
+                    nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: sd_ptr as *mut _,
+                    bInheritHandle: false.into(),
+                };
                 CreateNamedPipeW(
                     PCWSTR(w.as_ptr()),
                     access,
@@ -383,7 +401,7 @@ pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static)
                     0,
                     64 * 1024,
                     0,
-                    None,
+                    if sd_ok { Some(&attrs) } else { None },
                 )
             };
             let mut listening = make(true);
@@ -401,6 +419,9 @@ pub fn serve_app(app: &str, on_message: impl Fn(String) + Send + Sync + 'static)
                 let pipe = listening;
                 if pipe.is_invalid() {
                     log::warn!("single instance pipe failed");
+                    if sd_ok {
+                        let _ = unsafe { LocalFree(Some(HLOCAL(sd_ptr as *mut _))) };
+                    }
                     return;
                 }
                 unsafe {
@@ -443,31 +464,32 @@ mod app_tests {
 
     #[test]
     fn apps_have_separate_names() {
-        let (m1, p1) = names_for("rustyfiles");
-        let (m2, p2) = names_for("directlook");
+        let (m1, p1) = names_for("rustyfiles-ce");
+        let (m2, p2) = names_for("directlook-ce");
         assert_ne!(m1, m2);
         assert_ne!(p1, p2);
-        assert!(p2.contains("directlook"));
+        assert!(p1.contains("rustyfiles-ce"));
+        assert!(p2.contains("directlook-ce"));
     }
 
     #[test]
     fn the_shell_host_group_is_told_apart_by_session_and_the_others_are_not() {
-        let (m1, p1) = names_in_session("rustyfiles-dock", 1);
-        let (m2, p2) = names_in_session("rustyfiles-dock", 2);
-        let (m3, p3) = names_in_session("rustyfiles-dock", 3);
+        let (m1, p1) = names_in_session("rustyfiles-ce-dock", 1);
+        let (m2, p2) = names_in_session("rustyfiles-ce-dock", 2);
+        let (m3, p3) = names_in_session("rustyfiles-ce-dock", 3);
         assert_ne!(p1, p2, "a pipe is machine-wide: it must carry the session");
         assert_ne!(p2, p3);
         assert_ne!(m1, m2);
         assert_ne!(m2, m3);
         assert!(m1.starts_with("Local\\"), "the mutex stays in the per-session namespace");
-        // the console session keeps the name an older copy computes, so that an old main app still reaches a newer dock
-        assert_eq!(names_in_session("rustyfiles-dock", 0), (m1.clone(), p1.clone()));
+        // the console session keeps the name without session suffix
+        assert_eq!(names_in_session("rustyfiles-ce-dock", 0), (m1.clone(), p1.clone()));
         assert!(!p1.contains("-s1"), "{p1}");
         // the same session, the same name: a second --dock or --shell finds the first
-        assert_eq!(names_in_session("rustyfiles-dock", 1), (m1, p1));
-        // the main app and DirectLook keep the names older copies know
-        assert_eq!(names_in_session("rustyfiles", 1), names_in_session("rustyfiles", 2));
-        assert_eq!(names_in_session("directlook", 1), names_in_session("directlook", 5));
+        assert_eq!(names_in_session("rustyfiles-ce-dock", 1), (m1, p1));
+        // the main app and DirectLook keep session-independent names
+        assert_eq!(names_in_session("rustyfiles-ce", 1), names_in_session("rustyfiles-ce", 2));
+        assert_eq!(names_in_session("directlook-ce", 1), names_in_session("directlook-ce", 5));
         assert!(session_id() < 1_000_000);
     }
 

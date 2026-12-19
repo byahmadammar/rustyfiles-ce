@@ -13,6 +13,46 @@ pub fn has_bidi_override(text: &str) -> bool {
     text.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}'))
 }
 
+/// Detects potentially deceptive BiDi override/embedding characters (including `U+202E` RLO)
+/// or unbalanced BiDi isolate controls (`U+2066`..=`U+2069`) in a raw filename on disk.
+pub fn has_bidi_override_spoof(text: &str) -> bool {
+    if has_bidi_override(text) {
+        return true;
+    }
+    let mut depth = 0i32;
+    for c in text.chars() {
+        match c {
+            '\u{2066}' | '\u{2067}' | '\u{2068}' => depth += 1,
+            '\u{2069}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth != 0
+}
+
+/// Formats a transparent bilingual warning showing the stripped real filename and extension
+/// without altering the real filename on disk.
+pub fn bidi_spoof_warning_text(name: &str, rtl_ui: bool) -> String {
+    let real: String = name
+        .chars()
+        .filter(|c| !matches!(*c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
+        .collect();
+    if rtl_ui {
+        format!(
+            "تحذير أمني: اسم الملف يحتوي على محارف تحكم مخفية في اتجاه النص (BiDi/RLO) قد تخفي الامتداد الحقيقي.\nالاسم الفعلي على القرص: {real}\nهل تريد المتابعة وفتح الملف؟"
+        )
+    } else {
+        format!(
+            "Security warning: this filename contains hidden BiDi/RLO override characters that can disguise its real extension.\nReal name on disk: {real}\nDo you want to open it anyway?"
+        )
+    }
+}
+
 pub fn sanitize_bidi_overrides(text: &str) -> std::borrow::Cow<'_, str> {
     if has_bidi_override(text) {
         std::borrow::Cow::Owned(
@@ -796,6 +836,11 @@ mod tests {
 
         let spoofed = "invoice_\u{202E}fdp.exe";
         assert!(has_bidi_override(spoofed));
+        assert!(has_bidi_override_spoof(spoofed));
         assert_eq!(display_filename(spoofed), "invoice_fdp.exe");
+        assert!(has_bidi_override_spoof("report\u{2067}.pdf"));
+        assert!(!has_bidi_override_spoof("تقرير_الأمان_2026.txt"));
+        assert!(bidi_spoof_warning_text(spoofed, false).contains("invoice_fdp.exe"));
+        assert!(bidi_spoof_warning_text(spoofed, true).contains("تحذير أمني"));
     }
 }

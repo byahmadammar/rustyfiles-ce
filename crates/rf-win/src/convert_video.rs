@@ -45,6 +45,9 @@ static START: Once = Once::new();
 
 /// COM (multithreaded) on this thread and Media Foundation in this process. The latter once; it is never shut down (the process ends).
 fn startup() {
+    if !crate::dll_guard::media_foundation_available() {
+        return;
+    }
     START.call_once(|| unsafe {
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
     });

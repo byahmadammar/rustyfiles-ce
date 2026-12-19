@@ -8767,6 +8767,14 @@ impl FolderView {
             }
         }
         let e = &self.entries[ei as usize];
+        if !e.is_dir() && !self.picking && crate::rtl::has_bidi_override_spoof(&e.name) {
+            let rtl_ui = crate::i18n::is_rtl_active();
+            let title = if rtl_ui { "تحذير أمني - BiDi/RLO" } else { "Security Warning - BiDi/RLO" };
+            let body = crate::rtl::bidi_spoof_warning_text(&e.name, rtl_ui);
+            if !rf_win::dialogs::confirm_warning_default_no(title, &body) {
+                return;
+            }
+        }
         // a later part of a split archive opens the whole archive, from its first part when that is listed here too
         let first = crate::archive_view::first_part(&path)
             .filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| self.entries.iter().any(|x| *x.name == *n)));

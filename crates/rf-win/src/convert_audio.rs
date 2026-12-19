@@ -44,6 +44,9 @@ static START: Once = Once::new();
 
 /// Media Foundation and COM (multithreaded, on this thread) for the encoders.
 fn startup() {
+    if !crate::dll_guard::media_foundation_available() {
+        return;
+    }
     START.call_once(|| unsafe {
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
     });

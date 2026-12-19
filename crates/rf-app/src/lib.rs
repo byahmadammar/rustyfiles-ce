@@ -1120,6 +1120,46 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(shell::probe::ARG) {
         std::process::exit(shell::probe::run());
     }
+    // CE Stable headless installer/uninstaller lifecycle hooks (no GUI, zero upstream interaction).
+    match std::env::args().nth(1).as_deref() {
+        Some("--ce-check-unresolved-recovery") => {
+            if let Some(rec) = settings::recovery_dir() {
+                rf_win::fastcopy::set_recovery_dirs(rec, settings::legacy_ce_journal_dirs());
+            }
+            let count = rf_win::fastcopy::total_unresolved_recovery_count();
+            println!("{count}");
+            std::process::exit(if count > 0 { 20 } else { 0 });
+        }
+        Some("--ce-backup-settings") => {
+            let code = match backups::snapshot_now("cli-backup") {
+                Ok(_) => 0,
+                Err(e) => {
+                    eprintln!("backup failed: {e}");
+                    1
+                }
+            };
+            std::process::exit(code);
+        }
+        Some("--ce-quit-running") => {
+            let app = rf_win::single_instance::instance_name();
+            let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+            std::process::exit(0);
+        }
+        Some("--ce-before-uninstall") => {
+            let app = rf_win::single_instance::instance_name();
+            let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+            if let Some(rec) = settings::recovery_dir() {
+                rf_win::fastcopy::set_recovery_dirs(rec, settings::legacy_ce_journal_dirs());
+            }
+            let unresolved = rf_win::fastcopy::total_unresolved_recovery_count();
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = rf_win::dialogs::set_run_value_in_for_exe(rf_win::dialogs::RUN_KEY, rf_win::dialogs::RUN_VALUE, &exe, &[], false);
+                let _ = rf_win::dialog_reg::disable_for_owner(&exe.display().to_string(), rf_win::dialog_reg::CLASSES);
+            }
+            std::process::exit(if unresolved > 0 { 20 } else { 0 });
+        }
+        _ => {}
+    }
     // Velopack (installer / updater): first, it may run an install hook and exit
     installer::startup();
     // A folder opened while rustyfiles already runs: handed over before anything else of the start is done (see `early_handover`)
@@ -1708,13 +1748,10 @@ pub fn main() {
             let on = cx.global::<settings::Settings>().state_api;
             state_api::apply(on, cx);
         }
-        // updates from GitHub Releases (installed copies only)
+        // Automatic background update and remote add-on checks are disabled in CE Stable.
+        // Updates use opt-in manual version checks against `byahmadammar/rustyfiles-ce` only.
         installer::set_beta_updates(cx.global::<settings::Settings>().beta_updates);
-        installer::spawn_checks(cx, |cx| cx.refresh_windows());
-        // add-on updates: looked for in the background, offered in the status bar (or installed, when the user wants that)
-        if !bar_preview {
-            addons_page::start_checks(cx);
-        }
+        let _ = bar_preview;
         // The add-ons move out of rustyfiles' own folder, where an update ended them (see `addons::root`); HyperDownload's browser
         // registration then names its new place. Otherwise that registration is written again only when an older rustyfiles
         // wrote it without an extension id this one knows.

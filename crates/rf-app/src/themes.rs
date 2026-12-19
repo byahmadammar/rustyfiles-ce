@@ -58,15 +58,24 @@ pub fn list() -> Vec<String> {
     v
 }
 
+/// Rejects UNC/SMB paths, URLs, separators, drive prefixes, and traversal tokens in theme names.
+pub fn is_safe_theme_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':'])
+        && !lower.starts_with("file://")
+        && !lower.starts_with(r"\\?\unc\")
+}
+
 /// The theme in use (`""`: none). Called when the settings change.
 pub fn set(name: &str) {
     let now = CURRENT.read().ok().and_then(|c| c.as_ref().map(|t| t.name.clone())).unwrap_or_default();
     if now == name && !name.is_empty() {
         return;
     }
-    // a theme is a folder IN the themes folder: one name, no way out of it or onto another drive or server (a private security report:
-    // an imported settings file named "\\host\share" and the theme was read from there)
-    let one_name = !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != "..";
+    let one_name = is_safe_theme_name(name);
     let theme = one_name.then(|| dir().map(|d| load(&d.join(name), name))).flatten().map(Arc::new);
     if let Ok(mut c) = CURRENT.write() {
         *c = theme;
@@ -263,5 +272,13 @@ accent = \"#4CC3FF\"
         assert_eq!(pick_icon(&icons, false, "txt", false), Some(PathBuf::from("x.svg")), "any other file");
         assert_eq!(pick_icon(&icons, false, "exe", true), None, "a program's own icon stays");
         assert_eq!(pick_icon(&icons, false, "lnk", true), Some(PathBuf::from("lnk.svg")), "unless its extension has a picture");
+    }
+
+    #[test]
+    fn theme_names_reject_unc_and_traversal() {
+        assert!(is_safe_theme_name("nord-dark"));
+        for bad in ["", ".", "..", r"\\host\share", "//host/share", r"\\?\UNC\host\share", "file://host/t", "C:\\theme", "a/b"] {
+            assert!(!is_safe_theme_name(bad), "must reject theme name {bad:?}");
+        }
     }
 }

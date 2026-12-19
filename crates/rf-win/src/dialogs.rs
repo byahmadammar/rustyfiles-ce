@@ -69,6 +69,14 @@ pub fn pick(owner: HWND, title: &str, kind: Pick<'_>) -> Option<PathBuf> {
     }
 }
 
+/// Shows a safety confirmation dialog (defaults to "No") before opening a suspicious file.
+pub fn confirm_warning_default_no(title: &str, body: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW};
+    let t = wide(title);
+    let b = wide(body);
+    unsafe { MessageBoxW(None, PCWSTR(b.as_ptr()), PCWSTR(t.as_ptr()), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES }
+}
+
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_VALUE: &str = "RustyFilesCE";
 
@@ -149,6 +157,10 @@ pub fn set_run_value_in_for_exe(
 /// the later start only greets the running app and opens nothing, so the Run value costs one short process and keeps the app
 /// starting if the task cannot be made or is removed.
 pub fn set_start_with_windows(exe: &Path, on: bool) -> windows::core::Result<()> {
+    // Portable mode must never write HKCU Run entries or sign-in tasks.
+    if crate::portable::data_dir().is_some() {
+        return Ok(());
+    }
     let run = set_start_with_windows_as(RUN_VALUE, exe, &["--background"], on);
     // The task is dealt with even when the Run value could not be written or removed: with "off" and an early return here the task
     // stayed, and nothing in Settings or in Task Manager's Startup apps shows a task, so the app kept starting at sign-in with every

@@ -24,7 +24,7 @@ use crate::proto::{Request, Response};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The folder this DLL was loaded from (rustyfiles.exe sits next to it).
-fn own_dir() -> Option<PathBuf> {
+pub(crate) fn own_dir() -> Option<PathBuf> {
     unsafe {
         let mut m = HMODULE::default();
         GetModuleHandleExW(
@@ -191,11 +191,37 @@ mod tests {
     }
 }
 
+fn current_user_sid() -> Option<String> {
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::core::PWSTR;
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let _tg = Handle(token);
+        let mut len = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
+        if len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; len as usize];
+        GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut c_void), len, &mut len).ok()?;
+        let tu = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut s = PWSTR::null();
+        ConvertSidToStringSidW(tu.User.Sid, &mut s).ok()?;
+        let out = s.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(s.0 as *mut c_void)));
+        out
+    }
+}
+
 /// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
 /// own dialog instead).
 pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
-    let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
+    let name = format!(r"\\.\pipe\rustyfiles-ce-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
     // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
     let dir = own_dir()?;
     let exe = Some(dir.join("rustyfiles.exe"))
@@ -206,8 +232,24 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         return None;
     };
     unsafe {
+        use windows::Win32::Foundation::{HLOCAL, LocalFree};
+        use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+        use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        let sd_ok = if let Some(sid) = current_user_sid() {
+            let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None).is_ok()
+        } else {
+            false
+        };
+        let sd_guard = sd_ok.then_some(sd.0);
+        let attrs = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0,
+            bInheritHandle: false.into(),
+        };
         let pipe = Handle(
-            // (the first and only instance of the name, and not from another PC)
+            // (the first and only instance of the name, current-user DACL, and not from another PC)
             CreateNamedPipeW(
                 &HSTRING::from(name.as_str()),
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -216,9 +258,12 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
                 64 << 10,
                 64 << 10,
                 0,
-                None,
+                sd_ok.then_some(&attrs),
             ),
         );
+        if let Some(p) = sd_guard {
+            let _ = LocalFree(Some(HLOCAL(p)));
+        }
         if pipe.0.is_invalid() {
             return None;
         }

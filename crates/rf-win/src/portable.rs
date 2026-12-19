@@ -73,7 +73,7 @@ pub fn mark_window(hwnd: isize, app_id: &str) {
         unsafe {
             store.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(app_id))?;
             store.SetValue(&PKEY_AppUserModel_RelaunchCommand, &PROPVARIANT::from(command.as_str()))?;
-            store.SetValue(&PKEY_AppUserModel_RelaunchDisplayNameResource, &PROPVARIANT::from("rustyfiles"))?;
+            store.SetValue(&PKEY_AppUserModel_RelaunchDisplayNameResource, &PROPVARIANT::from("RustyFiles CE"))?;
             store.SetValue(&PKEY_AppUserModel_RelaunchIconResource, &PROPVARIANT::from(icon.as_str()))?;
             store.Commit()
         }

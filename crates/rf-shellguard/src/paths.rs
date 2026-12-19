@@ -18,7 +18,7 @@ pub fn portable_data_dir_for(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Opt
 }
 
 /// The folder holding `shell-state.json`: `--state-dir`, else `RUSTYFILES_CONFIG_DIR` (tests),
-/// else `<portable_root>\data` when `.portable` is present, else `%APPDATA%\rustyfiles`.
+/// else `<portable_root>\data\shellguard` when `.portable` is present, else `%LOCALAPPDATA%\RustyFilesCE\shellguard`.
 pub fn state_dir(arg: Option<&Path>, env: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
     if let Some(d) = arg.filter(|d| !d.as_os_str().is_empty()) {
         return d.to_path_buf();
@@ -29,11 +29,11 @@ pub fn state_dir(arg: Option<&Path>, env: &dyn Fn(&str) -> Option<OsString>) -> 
     if let Ok(exe) = std::env::current_exe()
         && let Some(d) = portable_data_dir_for(&exe, &|p| p.is_file())
     {
-        return d;
+        return d.join("shellguard");
     }
-    match env("APPDATA").filter(|d| !d.is_empty()) {
-        Some(d) => PathBuf::from(d).join("rustyfiles"),
-        // No APPDATA (it should always be set at sign-in): next to the guard.
+    match env("LOCALAPPDATA").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d).join("RustyFilesCE").join("shellguard"),
+        // No LOCALAPPDATA: next to the guard.
         None => PathBuf::from("."),
     }
 }
@@ -73,19 +73,19 @@ mod tests {
 
     #[test]
     fn state_dir_order() {
-        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", "C:\\cfg"), ("APPDATA", "C:\\roaming")]);
+        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", "C:\\cfg"), ("LOCALAPPDATA", "C:\\local")]);
         assert_eq!(state_dir(Some(Path::new("D:\\x")), &env), PathBuf::from("D:\\x"));
         assert_eq!(state_dir(None, &env), PathBuf::from("C:\\cfg"));
-        let env = env_of(&[("APPDATA", "C:\\roaming")]);
-        assert_eq!(state_dir(None, &env), PathBuf::from("C:\\roaming").join("rustyfiles"));
-        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", ""), ("APPDATA", "C:\\roaming")]);
-        assert_eq!(state_dir(Some(Path::new("")), &env), PathBuf::from("C:\\roaming").join("rustyfiles"));
+        let env = env_of(&[("LOCALAPPDATA", "C:\\local")]);
+        assert_eq!(state_dir(None, &env), PathBuf::from("C:\\local").join("RustyFilesCE").join("shellguard"));
+        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", ""), ("LOCALAPPDATA", "C:\\local")]);
+        assert_eq!(state_dir(Some(Path::new("")), &env), PathBuf::from("C:\\local").join("RustyFilesCE").join("shellguard"));
         assert_eq!(state_dir(None, &env_of(&[])), PathBuf::from("."));
     }
 
     #[test]
     fn test_mode_never_picks_the_real_state_folder() {
-        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", "C:\\cfg"), ("APPDATA", "C:\\roaming")]);
+        let env = env_of(&[("RUSTYFILES_CONFIG_DIR", "C:\\cfg"), ("LOCALAPPDATA", "C:\\local")]);
         let temp = Path::new("C:\\tmp");
         assert_eq!(choose_state_dir(None, true, &env, temp, 77), PathBuf::from("C:\\tmp").join("rustyfiles-shellguard-test-77"));
         assert_eq!(choose_state_dir(Some(Path::new("")), true, &env, temp, 77), PathBuf::from("C:\\tmp").join("rustyfiles-shellguard-test-77"));

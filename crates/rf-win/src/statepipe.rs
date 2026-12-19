@@ -15,7 +15,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
@@ -25,10 +25,21 @@ use windows::core::PCWSTR;
 
 use crate::wide::wide;
 
-/// The pipe's name: per user and session, so two users (or one user's two sessions) never meet.
+/// The pipe's name: per user, session, and config/portable directory, so Upstream, Installed CE,
+/// Portable A, and Portable B never collide.
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
-    format!(r"\\.\pipe\rustyfiles-state-{user}-{}", crate::single_instance::session_id())
+    let dir = std::env::var_os("RUSTYFILES_CONFIG_DIR").or_else(|| crate::portable::data_dir().map(|d| d.into_os_string()));
+    let suffix = match dir {
+        Some(dir) => {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            dir.to_string_lossy().to_lowercase().hash(&mut h);
+            format!("-{:08x}", h.finish() as u32)
+        }
+        None => String::new(),
+    };
+    format!(r"\\.\pipe\rustyfiles-ce-state-{user}-{}{suffix}", crate::single_instance::session_id())
 }
 
 /// The security descriptor: full access for the user (by SID), SYSTEM and administrators; nobody else.
@@ -55,12 +66,19 @@ fn serve_at(name: String, answer: impl Fn() -> String + Send + 'static) -> bool 
         .name("rf-state-pipe".into())
         .spawn(move || {
             let w = wide(&name);
+            let mut first = true;
             loop {
                 let attrs = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd_addr as *mut _, bInheritHandle: false.into() };
+                let access = if first {
+                    first = false;
+                    PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE
+                } else {
+                    PIPE_ACCESS_OUTBOUND
+                };
                 let pipe = unsafe {
                     CreateNamedPipeW(
                         PCWSTR(w.as_ptr()),
-                        PIPE_ACCESS_OUTBOUND,
+                        access,
                         PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                         PIPE_UNLIMITED_INSTANCES,
                         1 << 20,

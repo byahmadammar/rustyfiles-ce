@@ -76,6 +76,21 @@ pub fn load_system(name: PCWSTR) -> Result<HMODULE> {
     unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
 }
 
+/// Checks once whether Windows Media Foundation (`mfplat.dll`) is available on this OS edition.
+/// Returns `false` on Windows N/KN editions lacking the Media Feature Pack so playback degrades gracefully.
+pub fn media_foundation_available() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        match load_system(windows::core::w!("mfplat.dll")) {
+            Ok(h) if !h.is_invalid() => {
+                let _ = unsafe { windows::Win32::Foundation::FreeLibrary(h) };
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,9 +183,16 @@ mod tests {
             let _ = unsafe { FreeLibrary(loaded) };
         }
 
-        // Legitimate COM dialog, shell, theme, and preview/media system DLLs continue to load cleanly:
-        for sys_dll in [w!("comdlg32.dll"), w!("shell32.dll"), w!("uxtheme.dll"), w!("mfplat.dll")] {
+        // Legitimate COM dialog, shell, and theme system DLLs continue to load cleanly:
+        for sys_dll in [w!("comdlg32.dll"), w!("shell32.dll"), w!("uxtheme.dll")] {
             let h = load_system(sys_dll).expect("legitimate System32 feature DLL must load");
+            assert!(!h.is_invalid());
+            let _ = unsafe { FreeLibrary(h) };
+        }
+        // Media Foundation is optional on Windows N/KN editions without Media Feature Pack.
+        let mf_ok = media_foundation_available();
+        if mf_ok {
+            let h = load_system(w!("mfplat.dll")).expect("mfplat.dll reported available");
             assert!(!h.is_invalid());
             let _ = unsafe { FreeLibrary(h) };
         }

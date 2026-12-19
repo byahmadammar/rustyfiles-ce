@@ -200,7 +200,7 @@ fn other_tasks_left() -> bool {
     (1..=n).any(|i| {
         unsafe { tasks.get_Item(&VARIANT::from(i)) }
             .and_then(|t| unsafe { t.Name() })
-            .is_ok_and(|name| name.to_string().starts_with("rustyfiles helper "))
+            .is_ok_and(|name| name.to_string().starts_with("RustyFilesCE Helper "))
     })
 }
 

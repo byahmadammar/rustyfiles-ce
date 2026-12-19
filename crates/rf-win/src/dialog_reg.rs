@@ -256,6 +256,25 @@ pub fn is_enabled(classes_root: &str) -> bool {
     is_enabled_for_owner(&owner, classes_root)
 }
 
+/// Returns the registered COM `InprocServer32` DLL path when a non-CE handler (for example upstream RustyFiles)
+/// currently owns either FileOpenDialog or FileSaveDialog.
+pub fn foreign_registered_dll(owner_exe: &str, classes_root: &str) -> Option<String> {
+    let rec = read_recorded_state(classes_root).filter(|r| paths_equal(&r.owner_exe, owner_exe));
+    for (idx, clsid) in CLSIDS.iter().enumerate() {
+        if let Some(current) = registered(classes_root, clsid) {
+            let trimmed = current.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let owned_by_ce = rec.as_ref().is_some_and(|r| paths_equal(trimmed, &r.written_dlls[idx]));
+            if !owned_by_ce {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Removes a CE-owned registration whose recorded DLL no longer exists on disk.
 pub fn drop_dangling(classes_root: &str) -> bool {
     let Some(rec) = read_recorded_state(classes_root) else { return false };

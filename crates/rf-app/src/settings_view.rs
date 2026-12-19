@@ -6204,8 +6204,8 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             move |_, cx| {
                 look_update(cx, |s| s.look_system_wide = !on);
                 if let Some(exe) = crate::look::ipc::exe() {
-                    if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLook", &exe, &["--background"], !on) {
-                        log::warn!("DirectLook start with Windows: {e}");
+                    if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLookCE", &exe, &["--background"], !on) {
+                        log::warn!("DirectLookCE start with Windows: {e}");
                     }
                 }
                 crate::look::ipc::send(crate::look::ipc::Msg::Wake, true);
@@ -6992,9 +6992,8 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
                 check_updates_now(cx);
                 window.refresh();
             }))
-            .child(button("upd-download", p, t!("İndir"), |window, cx| {
-                download_update_now(cx);
-                window.refresh();
+            .child(button("upd-download", p, t!("Sürümler sayfası"), |_, _| {
+                open_url(crate::installer::CE_RELEASES_PAGE_URL);
             }))
             .into_any_element(),
         State::Checking | State::Downloading(..) => div().into_any_element(),
@@ -7070,11 +7069,11 @@ fn glow(c: Hsla, alpha: f32) -> Div {
 pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9N240DPGLG00";
 
 pub(crate) fn check_updates_now(cx: &mut App) {
-    // (the beta switch as it is now: the check itself runs off this thread)
+    // Opt-in manual check only against `byahmadammar/rustyfiles-ce`: snapshots `settings.toml`,
+    // never downloads or auto-installs unsigned binaries.
     crate::installer::set_beta_updates(cx.global::<Settings>().beta_updates);
-    let download = cx.global::<Settings>().auto_update;
     cx.spawn(async move |cx| {
-        let run = cx.background_executor().spawn(async move { crate::installer::check(download) });
+        let run = cx.background_executor().spawn(async move { crate::installer::run_manual_release_check() });
         crate::installer::redraw_while_busy(cx).await;
         run.await;
         cx.update(|cx| cx.refresh_windows());
@@ -7097,7 +7096,7 @@ const REPO_URL: &str = "https://github.com/gelenmedya/rustyfiles";
 const SITE_URL: &str = "https://rustyfiles.com";
 const DISCORD_URL: &str = "https://discord.gg/rustyfiles";
 const ISSUES_URL: &str = "https://github.com/gelenmedya/rustyfiles/issues/new";
-const RELEASES_URL: &str = "https://github.com/gelenmedya/rustyfiles/releases";
+const RELEASES_URL: &str = "https://github.com/byahmadammar/rustyfiles-ce/releases";
 
 /// The About page's top: the logo beside the name (the brand wordmark, as on rustyfiles.com and the speed test card), drawn once per
 /// theme at twice its size so it stays sharp up to 200 % scaling.

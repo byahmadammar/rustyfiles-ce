@@ -119,10 +119,43 @@ pub fn export_text(settings: &toml::Table, dialogs_on: bool, profile: &str) -> R
     toml::to_string_pretty(&t)
 }
 
+/// Returns true when `s` points at a remote UNC/SMB/file-URI location (`\\`, `//`, `\\?\UNC\`, `file://`).
+pub fn contains_remote_path(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    t.starts_with(r"\\")
+        || t.starts_with("//")
+        || lower.starts_with(r"\\?\unc\")
+        || lower.starts_with("file://")
+}
+
 /// An exported file read back: the settings text with this PC's profile put in, and the Open / Save dialog choice when the file has
-/// one (files exported before 1.0.5 do not).
+/// one (files exported before 1.0.5 do not). Rejects UNC/remote paths in program/theme/path keys to prevent credential leaks.
 pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), String> {
     let mut t: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+    for key in PROGRAM_KEYS {
+        if let Some(val) = t.get(*key) {
+            let mut found = None;
+            fn scan(v: &toml::Value, found: &mut Option<String>) {
+                if found.is_some() {
+                    return;
+                }
+                match v {
+                    toml::Value::String(s) if contains_remote_path(s) => *found = Some(s.clone()),
+                    toml::Value::Array(a) => a.iter().for_each(|x| scan(x, found)),
+                    toml::Value::Table(tbl) => tbl.values().for_each(|x| scan(x, found)),
+                    _ => {}
+                }
+            }
+            scan(val, &mut found);
+            if let Some(bad) = found {
+                return Err(format!("Blocked remote/UNC path in imported setting '{key}': {bad}"));
+            }
+        }
+    }
     let dialogs = t.remove(DIALOGS_KEY).and_then(|v| v.as_bool());
     for k in PRIVATE_KEYS {
         t.remove(*k);
@@ -368,5 +401,18 @@ show_hidden = true",
     fn an_older_export_has_no_dialog_choice() {
         let (_, dialogs) = import_text("theme = \"dark\"", r"C:\Users\x").unwrap();
         assert_eq!(dialogs, None);
+    }
+
+    #[test]
+    fn unc_and_remote_paths_are_blocked_on_import() {
+        for sample in [
+            r#"background_image = "\\\\evil.example\\share\\bg.png""#,
+            r#"theme_folder = "//evil.example/themes/x""#,
+            r#"git_path = "\\\\?\\UNC\\server\\share\\git.exe""#,
+            r#"dock_start_icon = "file://server/share/icon.png""#,
+        ] {
+            let err = import_text(sample, r"C:\Users\x").expect_err(&format!("must reject {sample}"));
+            assert!(err.contains("Blocked remote/UNC path"), "{err}");
+        }
     }
 }

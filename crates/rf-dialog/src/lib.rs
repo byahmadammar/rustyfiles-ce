@@ -15,12 +15,22 @@ pub mod proto;
 #[cfg_attr(test, allow(dead_code))]
 mod ipc;
 
-/// One line to `%LOCALAPPDATA%/rustyfiles/dialog.log` (kept under 256 KB): which app asked,
-/// whether rustyfiles answered, and how the app read the result. For diagnosing apps.
+/// One line to `<PortableRoot>\data\dialog.log` (when portable) or `%LOCALAPPDATA%\RustyFilesCE\dialog.log`
+/// (kept under 256 KB): which app asked, whether rustyfiles answered, and how the app read the result.
 pub(crate) fn log(line: &str) {
     use std::io::Write;
-    let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
-    let dir = std::path::PathBuf::from(base).join("rustyfiles");
+    let dir = {
+        #[cfg(windows)]
+        let portable = ipc::own_dir().and_then(|d| proto::portable_data_dir_for_dir(&d, &|p| p.is_file()));
+        #[cfg(not(windows))]
+        let portable: Option<std::path::PathBuf> = None;
+        if let Some(p) = portable {
+            p
+        } else {
+            let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
+            std::path::PathBuf::from(base).join("RustyFilesCE")
+        }
+    };
     let path = dir.join("dialog.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 << 10) {
         let _ = std::fs::remove_file(&path);

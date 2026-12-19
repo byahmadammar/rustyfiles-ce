@@ -63,7 +63,7 @@ fn next_guard_seq() -> u32 {
 
 /// The names of the two events of one guard: in the session's own namespace, with the host's process id and the guard's number.
 fn event_names(host_pid: u32, seq: u32) -> (String, String) {
-    (format!("Local\\rustyfiles-beside-ready-{host_pid}-{seq}"), format!("Local\\rustyfiles-beside-done-{host_pid}-{seq}"))
+    (format!("Local\\rustyfiles-ce-beside-ready-{host_pid}-{seq}"), format!("Local\\rustyfiles-ce-beside-done-{host_pid}-{seq}"))
 }
 
 /// Creates a manual-reset, unsignalled event with this name, and REFUSES one that exists already: `CreateEventW` hands out the

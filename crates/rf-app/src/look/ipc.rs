@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use super::ShowOpts;
 
-/// DirectLook'un tek örnek adı (boru ve kilit).
-pub const APP: &str = "directlook";
+/// DirectLook's single-instance name (pipe and mutex), isolated for CE coexistence.
+pub const APP: &str = "directlook-ce";
 
 /// The single-instance name. `RUSTYFILES_LOOK_INSTANCE=<x>` gives a test copy its own
 /// ("directlook-<x>"), so it never talks to the user's running DirectLook.

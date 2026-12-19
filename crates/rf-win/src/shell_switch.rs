@@ -95,7 +95,7 @@ pub fn explorer_is_shell() -> bool {
 }
 
 /// The event a guard watching this session's shell keeps open for its whole life (its escape chord's, see rf-shellguard's `main`).
-pub const GUARD_EVENT: &str = "Local\\rustyfiles-shellguard-escape";
+pub const GUARD_EVENT: &str = "Local\\rustyfiles-ce-shellguard-escape";
 
 /// Whether a guard may be watching this session's shell: its event can be opened, or any `rustyfiles-shellguard.exe` runs in this
 /// session. The process counts too because a guard Winlogon has just started makes its event only after it has started the app in

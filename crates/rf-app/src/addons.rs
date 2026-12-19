@@ -488,9 +488,15 @@ fn proxy_url(server: &str) -> Option<String> {
     None
 }
 
-/// Reads the list (blocking: call it off the UI thread).
+/// Reads the add-ons list. In CE Stable, remote executable add-on manifests are disabled by default
+/// for supply-chain safety; only an explicit local file path via `RUSTYFILES_ADDONS_MANIFEST` is accepted.
 pub fn fetch_manifest() -> Result<Manifest, String> {
-    let from = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
+    let Some(from) = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()) else {
+        return Err("Remote executable add-ons are disabled in RustyFiles CE for security.".into());
+    };
+    if from.starts_with("http://") || from.starts_with("https://") {
+        return Err("Remote add-on manifest URLs are disabled in RustyFiles CE for security.".into());
+    }
     serde_json::from_slice(&read_source(&from)?).map_err(|e| e.to_string())
 }
 
@@ -644,6 +650,9 @@ fn download_within(body_limit: std::time::Duration, url: &str, to: &Path, total:
 /// `installed.json`, remove the older versions. Blocking.
 pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn() -> bool) -> Result<Installed, String> {
     let file = info.file().ok_or_else(|| format!("no {} build of {}", arch(), info.name))?;
+    if file.url.starts_with("http://") || file.url.starts_with("https://") {
+        return Err("Remote executable add-on downloads are disabled in RustyFiles CE for security.".into());
+    }
     if !valid_version(&info.version) {
         return Err(format!("the list names a version that is no plain version: {:?}", info.version));
     }

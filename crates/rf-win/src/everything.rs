@@ -685,7 +685,8 @@ fn receiver() -> Option<isize> {
         std::thread::Builder::new()
             .name("rf-everything".into())
             .spawn(move || unsafe {
-                let class = w!("rustyfiles_everything_reply");
+                let class_w = crate::wide::wide(&format!("RustyFilesCE_EvRecv_{}", std::process::id()));
+                let class = PCWSTR(class_w.as_ptr());
                 let wc = WNDCLASSW {
                     lpfnWndProc: Some(receiver_proc),
                     hInstance: GetModuleHandleW(None).map(Into::into).unwrap_or_default(),

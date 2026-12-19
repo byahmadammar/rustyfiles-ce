@@ -77,15 +77,28 @@ pub struct Response {
     pub windows: bool,
 }
 
-/// The programs whose Open / Save windows stay Windows' own (issue 371: "a per-app blacklist ... One incompatible app wouldn't
-/// force the feature off for everyone"): one program name per line ("myapp.exe"), in `%LOCALAPPDATA%\rustyfiles`. rustyfiles
-/// writes it from its settings (`Settings::dialog_windows_apps`); the DLL, loaded in the app that asks, only reads it. A test
-/// copy (`RUSTYFILES_CONFIG_DIR`) keeps its own.
+/// Returns `<PortableRoot>\data` when `dir` is `<PortableRoot>\current` and `<PortableRoot>\.portable` exists.
+pub fn portable_data_dir_for_dir(dir: &std::path::Path, is_file: &dyn Fn(&std::path::Path) -> bool) -> Option<std::path::PathBuf> {
+    if !dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
+        return None;
+    }
+    let root = dir.parent()?;
+    is_file(&root.join(".portable")).then(|| root.join("data"))
+}
+
+/// The programs whose Open / Save windows stay Windows' own (issue 371): one program name per line ("myapp.exe"),
+/// in `<PortableRoot>\data` (when portable) or `%LOCALAPPDATA%\RustyFilesCE`.
 pub fn windows_apps_path() -> Option<std::path::PathBuf> {
     if let Some(dir) = std::env::var_os("RUSTYFILES_CONFIG_DIR") {
         return Some(std::path::PathBuf::from(dir).join(WINDOWS_APPS_FILE));
     }
-    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("rustyfiles").join(WINDOWS_APPS_FILE))
+    #[cfg(windows)]
+    if let Some(dir) = crate::ipc::own_dir()
+        && let Some(portable) = portable_data_dir_for_dir(&dir, &|p| p.is_file())
+    {
+        return Some(portable.join(WINDOWS_APPS_FILE));
+    }
+    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("RustyFilesCE").join(WINDOWS_APPS_FILE))
 }
 
 pub const WINDOWS_APPS_FILE: &str = "dialog-windows-apps.txt";

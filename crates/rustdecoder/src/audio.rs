@@ -578,10 +578,17 @@ mod mft {
 
     static START: Once = Once::new();
 
-    /// COM (multithreaded, on this thread) and Media Foundation.
+    /// COM (multithreaded, on this thread) and Media Foundation (skipped cleanly on Windows N/KN without mfplat.dll).
     fn startup() {
         START.call_once(|| unsafe {
-            let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+            use windows::Win32::Foundation::FreeLibrary;
+            use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+            if let Ok(h) = LoadLibraryExW(windows::core::w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+                && !h.is_invalid()
+            {
+                let _ = FreeLibrary(h);
+                let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+            }
         });
         // an already initialised apartment of another kind is fine
         unsafe {

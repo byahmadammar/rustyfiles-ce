@@ -40,7 +40,7 @@ pub const HELPER_VERSION: u32 = 7;
 pub const EXE_NAME: &str = "rustyfiles-elevated.exe";
 
 /// The folder in Program Files that holds the copy the task runs.
-pub const INSTALL_DIR_NAME: &str = "rustyfiles-helper";
+pub const INSTALL_DIR_NAME: &str = "RustyFilesCE-Helper";
 
 /// How long the helper waits for the next request before it exits (it is started again by the next request).
 pub const IDLE_EXIT_MS: u64 = 60_000;
@@ -55,12 +55,12 @@ pub mod exit {
 
 /// The scheduled task's name: one per user (another user of the machine turns the switch on for themselves).
 pub fn task_name(sid: &str) -> String {
-    format!("rustyfiles helper {sid}")
+    format!("RustyFilesCE Helper {sid}")
 }
 
 /// The pipe the helper listens on, one per user.
 pub fn pipe_name(sid: &str) -> String {
-    format!(r"\\.\pipe\rustyfiles-elevated-{sid}")
+    format!(r"\\.\pipe\rustyfiles-ce-elevated-{sid}")
 }
 
 /// A user's security identifier as Windows writes it (`S-1-5-21-…`): only these characters may go into the task's definition, its
@@ -533,10 +533,10 @@ mod tests {
 
     #[test]
     fn the_task_runs_the_program_files_copy_with_serve_for_that_user_only() {
-        let x = task_xml(SID, r"C:\Program Files\rustyfiles-helper\rustyfiles-elevated.exe");
+        let x = task_xml(SID, r"C:\Program Files\RustyFilesCE-Helper\rustyfiles-elevated.exe");
         assert!(x.contains(&format!("<UserId>{SID}</UserId>")));
         assert!(x.contains("<RunLevel>HighestAvailable</RunLevel>"));
-        assert!(x.contains(r"<Command>C:\Program Files\rustyfiles-helper\rustyfiles-elevated.exe</Command>"));
+        assert!(x.contains(r"<Command>C:\Program Files\RustyFilesCE-Helper\rustyfiles-elevated.exe</Command>"));
         assert!(x.contains("<Arguments>serve</Arguments>"));
         assert!(!x.contains("<Triggers>"), "only started by the app");
         // a path can't break out of the XML

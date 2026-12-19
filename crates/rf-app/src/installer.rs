@@ -339,14 +339,88 @@ pub fn verify_update_package_before_use(
 
     Ok(candidate_version)
 }
-/// AppUserModelID of the installed app (Velopack names shortcuts "velopack.<pack id>").
-pub const APP_ID: &str = "velopack.rustyfiles";
+/// AppUserModelID of the installed CE app.
+pub const APP_ID: &str = "ByAhmadAmmar.RustyFilesCE";
 
-/// The id this copy's windows have on the taskbar: the portable copy's own, so that its windows neither group under the installed
-/// copy's pinned button nor start the installed copy from it (discussion 1208). Notifications keep [`APP_ID`], which is the one
-/// a shortcut is registered for.
+/// Official CE GitHub repository for opt-in manual release checks (never auto-installs unsigned updates).
+pub const CE_RELEASES_API_URL: &str = "https://api.github.com/repos/byahmadammar/rustyfiles-ce/releases/latest";
+pub const CE_RELEASES_PAGE_URL: &str = "https://github.com/byahmadammar/rustyfiles-ce/releases";
+
+/// The id this copy's windows have on the taskbar: each portable root gets a distinct deterministic hash suffix
+/// so Upstream, Installed CE, Portable A, and Portable B never group together on the taskbar.
 pub fn window_app_id() -> &'static str {
-    if rf_win::portable::data_dir().is_some() { "velopack.rustyfiles.portable" } else { APP_ID }
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        if let Some(dir) = rf_win::portable::data_dir() {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            dir.to_string_lossy().to_lowercase().hash(&mut h);
+            format!("{APP_ID}.Portable.{:08x}", h.finish() as u32)
+        } else {
+            APP_ID.to_string()
+        }
+    })
+    .as_str()
+}
+
+/// Outcome of an opt-in manual check against `byahmadammar/rustyfiles-ce`.
+/// Unsigned builds are NEVER auto-installed; HTTPS checksum comparisons are never labeled "publisher-verified".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualReleaseCheck {
+    pub latest_tag: String,
+    pub release_url: String,
+    pub is_newer: bool,
+    pub settings_backup: Option<std::path::PathBuf>,
+}
+
+/// Performs an opt-in manual release check against GitHub Releases for `byahmadammar/rustyfiles-ce`,
+/// taking a rolling snapshot of `settings.toml` first. Never downloads or installs unsigned binaries.
+pub fn check_ce_release_manual() -> Result<ManualReleaseCheck, String> {
+    let settings_backup = crate::backups::snapshot_now("pre-update-check").ok().flatten();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .into();
+    let body = agent
+        .get(CE_RELEASES_API_URL)
+        .header("User-Agent", "RustyFilesCE")
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| format!("Release check failed: {e}"))?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("Failed reading release metadata: {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("Invalid release JSON: {e}"))?;
+    let latest_tag = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if latest_tag.is_empty() {
+        return Err("Release response did not contain a tag_name".into());
+    }
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with(CE_RELEASES_PAGE_URL))
+        .unwrap_or(CE_RELEASES_PAGE_URL)
+        .to_string();
+    let current = env!("CARGO_PKG_VERSION");
+    let latest_norm = latest_tag.trim_start_matches('v').trim_start_matches("ce-");
+    let is_newer = !latest_norm.is_empty() && latest_norm != current;
+    Ok(ManualReleaseCheck { latest_tag, release_url, is_newer, settings_backup })
+}
+
+/// Runs the opt-in manual CE release check and updates the UI state without ever downloading or installing unsigned binaries.
+pub fn run_manual_release_check() {
+    set(State::Checking);
+    match check_ce_release_manual() {
+        Ok(res) if res.is_newer => set(State::Available(res.latest_tag)),
+        Ok(_) => set(State::UpToDate),
+        Err(err) => set(State::Failed(err)),
+    }
 }
 
 /// Whether a process started with this first argument may apply a waiting update as it starts. Velopack does that before any code
@@ -419,9 +493,9 @@ fn after_install_or_update() {
         }
     }
     let dl_exe = me.with_file_name("directlook.exe");
-    if rf_win::dialogs::starts_with_windows_in_for_exe(rf_win::dialogs::RUN_KEY, "DirectLook", &dl_exe) {
-        if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLook", &dl_exe, &["--background"], true) {
-            log::error!("install/update: DirectLook Run update failed: {e:#}");
+    if rf_win::dialogs::starts_with_windows_in_for_exe(rf_win::dialogs::RUN_KEY, "DirectLookCE", &dl_exe) {
+        if let Err(e) = rf_win::dialogs::set_start_with_windows_as("DirectLookCE", &dl_exe, &["--background"], true) {
+            log::error!("install/update: DirectLookCE Run update failed: {e:#}");
         }
     }
     if let Err(e) = crate::dialog_registration(crate::DialogReg::Follow) {
@@ -476,8 +550,8 @@ pub fn run_ce_uninstall_registry_cleanup(
         Err(e) => errors.push(format!("shell_switch cleanup: {e:#}")),
     }
     let dl_exe = exe.with_file_name("directlook.exe");
-    if let Err(e) = rf_win::dialogs::set_run_value_in_for_exe(run_key_path, "DirectLook", &dl_exe, &[], false) {
-        errors.push(format!("DirectLook Run cleanup: {e:#}"));
+    if let Err(e) = rf_win::dialogs::set_run_value_in_for_exe(run_key_path, "DirectLookCE", &dl_exe, &[], false) {
+        errors.push(format!("DirectLookCE Run cleanup: {e:#}"));
     }
     if let Err(e) = rf_win::dialogs::set_run_value_in_for_exe(
         run_key_path,
@@ -1645,7 +1719,7 @@ mod tests {
             .unwrap()
             .set_string("Shell", format!("\"{}\"", ce_guard.display()))
             .unwrap();
-        rf_win::dialogs::set_run_value_in_for_exe(&run_key, "DirectLook", &ce_dl, &["--background"], true).unwrap();
+        rf_win::dialogs::set_run_value_in_for_exe(&run_key, "DirectLookCE", &ce_dl, &["--background"], true).unwrap();
         rf_win::dialogs::set_run_value_in_for_exe(
             &run_key,
             rf_win::dialogs::RUN_VALUE,
@@ -1884,9 +1958,9 @@ mod tests {
             .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
             .build()
             .into();
-        let body = agent.get("https://api.github.com/repos/gelenmedya/rustyfiles/releases?per_page=1").call().unwrap().body_mut().read_to_string().unwrap();
+        let body = agent.get("https://api.github.com/repos/byahmadammar/rustyfiles-ce/releases?per_page=1").call().unwrap().body_mut().read_to_string().unwrap();
         println!("{} bytes", body.len());
-        assert!(body.contains("releases.win.json"));
+        assert!(body.contains("tag_name"));
     }
 
     #[test]
