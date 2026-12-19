@@ -383,14 +383,16 @@ pub fn upload_file_handle_hashed_with_policy(
             &conn,
             std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
-                format!("remote target appeared during FTP upload; publication aborted: {remote_file_url}"),
+                format!(
+                    "remote target appeared during FTP upload; publication aborted: {remote_file_url}"
+                ),
             ),
         ));
     }
     let final_w = wide(&u.path);
-    if let Err(e) = unsafe {
-        FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr()))
-    } {
+    if let Err(e) =
+        unsafe { FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr())) }
+    {
         return Err(cleanup_stage(
             &conn,
             failed(crate::tr::tr("FTP yükleme"), e),
@@ -458,9 +460,9 @@ pub fn create_empty_file_exclusive(dir_url: &str, name: &str) -> std::io::Result
         ));
     }
     let final_w = wide(&u.path);
-    if let Err(e) = unsafe {
-        FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr()))
-    } {
+    if let Err(e) =
+        unsafe { FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr())) }
+    {
         let _ = unsafe { FtpDeleteFileW(conn.0, PCWSTR(stage_w.as_ptr())) };
         return Err(failed(crate::tr::tr("FTP yükleme"), e));
     }
@@ -966,7 +968,11 @@ mod a04_loopback_ftp_tests {
     fn spawn_loopback_ftp(
         initial_files: Vec<(String, Vec<u8>)>,
         inject_race_on_rnto: Option<(String, Vec<u8>)>,
-    ) -> (u16, Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>, std::thread::JoinHandle<()>) {
+    ) -> (
+        u16,
+        Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+        std::thread::JoinHandle<()>,
+    ) {
         let store: Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>> =
             Arc::new(Mutex::new(initial_files.into_iter().collect()));
         let store_ret = store.clone();
@@ -1082,7 +1088,10 @@ mod a04_loopback_ftp_tests {
                                 if let Some((ref rname, ref rbytes)) = race
                                     && *rname == dst
                                 {
-                                    st.lock().unwrap().entry(dst.clone()).or_insert_with(|| rbytes.clone());
+                                    st.lock()
+                                        .unwrap()
+                                        .entry(dst.clone())
+                                        .or_insert_with(|| rbytes.clone());
                                 }
                                 let mut map = st.lock().unwrap();
                                 if map.contains_key(&dst) {
@@ -1138,11 +1147,9 @@ mod a04_loopback_ftp_tests {
 
         // 1. Existing remote target rejected without overwriting.
         let mut f = std::fs::File::open(&src).unwrap();
-        let err_exist = upload_file_handle_hashed(
-            &mut f,
-            &format!("ftp://u:p@127.0.0.1:{port}/existing.bin"),
-        )
-        .unwrap_err();
+        let err_exist =
+            upload_file_handle_hashed(&mut f, &format!("ftp://u:p@127.0.0.1:{port}/existing.bin"))
+                .unwrap_err();
         assert_eq!(err_exist.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(store.lock().unwrap()["existing.bin"], b"KEEP-EXISTING");
 
@@ -1158,24 +1165,24 @@ mod a04_loopback_ftp_tests {
         assert!(!store.lock().unwrap().contains_key("policy_test.bin"));
 
         // 3. Target appearing during RNTO fails safely and cleans up staging file.
-        let err_race = upload_file_handle_hashed(
-            &mut f,
-            &format!("ftp://u:p@127.0.0.1:{port}/raced.bin"),
-        )
-        .unwrap_err();
+        let err_race =
+            upload_file_handle_hashed(&mut f, &format!("ftp://u:p@127.0.0.1:{port}/raced.bin"))
+                .unwrap_err();
         assert!(!err_race.to_string().is_empty());
         assert_eq!(store.lock().unwrap()["raced.bin"], b"RACER-CONTENT");
         assert!(
-            !store.lock().unwrap().keys().any(|k| k.contains(".rfstage-")),
+            !store
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|k| k.contains(".rfstage-")),
             "staging file must be cleaned up on race failure"
         );
 
         // 4. Clean streamed upload + readback SHA-256 verification leaves ZERO `rf-ftp-*` in %TEMP%!
-        let (digest, len) = upload_file_handle_hashed(
-            &mut f,
-            &format!("ftp://u:p@127.0.0.1:{port}/clean.bin"),
-        )
-        .unwrap();
+        let (digest, len) =
+            upload_file_handle_hashed(&mut f, &format!("ftp://u:p@127.0.0.1:{port}/clean.bin"))
+                .unwrap();
         assert_eq!(len, payload.len() as u64);
         let remote_digest =
             remote_file_sha256(&format!("ftp://u:p@127.0.0.1:{port}/clean.bin"), 1 << 20)

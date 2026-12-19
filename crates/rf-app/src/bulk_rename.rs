@@ -496,7 +496,9 @@ fn verify_and_rename_noreplace(
             is_reparse: false,
             ..
         } if id == expected_id => {}
-        ProbeState::Present { is_reparse: true, .. } => {
+        ProbeState::Present {
+            is_reparse: true, ..
+        } => {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 format!("refusing to rename reparse point '{}'", src.display()),
@@ -528,10 +530,7 @@ fn verify_and_rename_noreplace(
 }
 
 fn is_safe_tmp_name(name: &str) -> bool {
-    name.starts_with("~rf")
-        && name.ends_with(".tmp")
-        && !name.contains('\\')
-        && !name.contains('/')
+    name.starts_with("~rf") && name.ends_with(".tmp") && !name.contains('\\') && !name.contains('/')
 }
 
 fn parse_rename_journal(
@@ -559,7 +558,9 @@ fn parse_rename_journal(
         match tag {
             "V" => {
                 if r.len() != 3 || r[1] != "2" || r[2].is_empty() {
-                    return Err(format!("unsupported or malformed rename journal version record: {r:?}"));
+                    return Err(format!(
+                        "unsupported or malformed rename journal version record: {r:?}"
+                    ));
                 }
                 is_v2 = true;
                 tx_id = r[2].clone();
@@ -1093,7 +1094,8 @@ pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecovery
                             .record(&["R", &id_s, &cur, &item.orig])
                             .and_then(|()| w.sync())
                         {
-                            out.errors.push(format!("failed syncing recovery record: {e}"));
+                            out.errors
+                                .push(format!("failed syncing recovery record: {e}"));
                         }
                     }
                 }
@@ -1429,10 +1431,8 @@ fn execute_plan_with_recovery_dir(
                 let sync_guard =
                     rf_win::shutdown_guard::register_durable_sync_hook(move |budget| {
                         let Some(mut g) = hook_arc.try_lock_for(budget) else {
-                            return Err(
-                                "rename journal writer lock busy past shutdown deadline"
-                                    .to_string(),
-                            );
+                            return Err("rename journal writer lock busy past shutdown deadline"
+                                .to_string());
                         };
                         if let Some(ref mut wr) = *g {
                             wr.sync().map_err(|e| {
@@ -1474,22 +1474,23 @@ fn execute_plan_with_recovery_dir(
         let id_s = item_id.to_string();
 
         if let Err(e) = inject_rename_fault(RenameFaultPoint::BeforeIntent, ix) {
-            errors.push(format!("Batch rename interrupted before intent (step {ix}): {e}"));
+            errors.push(format!(
+                "Batch rename interrupted before intent (step {ix}): {e}"
+            ));
             aborted_early = true;
             break;
         }
 
         // Write & sync durable intent BEFORE the filesystem rename.
         if let Some((_, ref arc, _)) = journal_arc {
-            let write_res = inject_rename_fault(RenameFaultPoint::JournalWriteError, ix).and_then(
-                |()| {
+            let write_res =
+                inject_rename_fault(RenameFaultPoint::JournalWriteError, ix).and_then(|()| {
                     let mut guard = arc.lock();
                     let w = guard.as_mut().ok_or_else(|| {
                         std::io::Error::other("rename journal writer closed unexpectedly")
                     })?;
                     w.record(&["I", &ix_s, &id_s, phase, &s.from, &s.to, &fid_s])
-                },
-            );
+                });
             if let Err(e) = write_res {
                 errors.push(format!(
                     "Batch rename aborted before step {ix} ({} → {}): journal write failed: {e}",
@@ -1542,7 +1543,9 @@ fn execute_plan_with_recovery_dir(
                 } else {
                     inject_rename_fault(RenameFaultPoint::AfterFinalBeforeCompletion, ix)
                 }
-                .and_then(|()| inject_rename_fault(RenameFaultPoint::AfterRenameBeforeCompletion, ix));
+                .and_then(|()| {
+                    inject_rename_fault(RenameFaultPoint::AfterRenameBeforeCompletion, ix)
+                });
                 if let Err(e) = post_fault {
                     errors.push(format!(
                         "Batch rename interrupted after renaming '{}' → '{}' before completion record: {e}",
@@ -2399,8 +2402,10 @@ mod a07_v3_tests {
             w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
             w.record(&["L", "0", "A.txt", "~rf1_0_0.tmp", "B.txt", &fid_a])
                 .unwrap();
-            w.record(&["L", "1", "B.txt", "-", "C.txt", &fid_b]).unwrap();
-            w.record(&["L", "2", "C.txt", "-", "A.txt", &fid_c3]).unwrap();
+            w.record(&["L", "1", "B.txt", "-", "C.txt", &fid_b])
+                .unwrap();
+            w.record(&["L", "2", "C.txt", "-", "A.txt", &fid_c3])
+                .unwrap();
             w.record(&["P", "3"]).unwrap();
             w.sync().unwrap();
         }
@@ -2516,8 +2521,15 @@ mod a07_v3_tests {
             let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
             w.record(&["V", "2", "txrec"]).unwrap();
             w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
-            w.record(&["L", "0", "final_orig.txt", "~rf66666_0_0.tmp", "b.txt", &fid])
-                .unwrap();
+            w.record(&[
+                "L",
+                "0",
+                "final_orig.txt",
+                "~rf66666_0_0.tmp",
+                "b.txt",
+                &fid,
+            ])
+            .unwrap();
             w.record(&["P", "1"]).unwrap();
             w.sync().unwrap();
         }

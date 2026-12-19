@@ -1465,7 +1465,9 @@ fn transfer_inner(
     if kind == Transfer::Move {
         cx.defer(move |cx| {
             crate::workspace::release_paths(&sources, cx);
-            transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false, done_cb);
+            transfer_now_with_post_opts(
+                cx, kind, sources, dest, record, after, None, false, done_cb,
+            );
         });
         return;
     }
@@ -1951,7 +1953,12 @@ pub fn offer_resume(cx: &mut App) {
         let rec_opt = crate::settings::recovery_dir();
         let archive_recs = rec_opt
             .as_ref()
-            .map(|rec| (rec.clone(), rf_archive::list_pending_archive_replacements(rec)))
+            .map(|rec| {
+                (
+                    rec.clone(),
+                    rf_archive::list_pending_archive_replacements(rec),
+                )
+            })
             .filter(|(_, list)| !list.is_empty());
         let renames = rec_opt
             .as_ref()
@@ -2500,9 +2507,13 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
         let mut prog = archive_progress(&t);
         let stop = || cancel.load(Ordering::Relaxed);
         let mut ask = |found: &[rf_archive::Clash]| ask_taken(&t, taken, &archive, found);
-        let res = rf_archive::extract_asking(&archive, &into, place, &opts, &mut ask, &mut prog, &stop);
+        let res =
+            rf_archive::extract_asking(&archive, &into, place, &opts, &mut ask, &mut prog, &stop);
         // Surface job-scoped metadata warnings on BOTH Ok and Err (A09).
-        *meta_warns.lock() = job_warnings.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
+        *meta_warns.lock() = job_warnings
+            .lock()
+            .map(|mut w| std::mem::take(&mut *w))
+            .unwrap_or_default();
         match res {
             Ok((_, result)) => {
                 *made2.lock() = (result != parent).then_some(result);

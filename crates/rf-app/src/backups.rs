@@ -130,8 +130,12 @@ pub fn remove_verified_snapshot(slot: &Path) -> Result<(), String> {
     }
     std::fs::remove_file(slot.join(MANIFEST_FILE))
         .map_err(|e| format!("failed removing snapshot manifest: {e}"))?;
-    std::fs::remove_dir(slot)
-        .map_err(|e| format!("failed removing empty snapshot dir '{}': {e}", slot.display()))
+    std::fs::remove_dir(slot).map_err(|e| {
+        format!(
+            "failed removing empty snapshot dir '{}': {e}",
+            slot.display()
+        )
+    })
 }
 
 /// Creates a new manifest-verified rolling snapshot inside `backups_dir` copying any existing
@@ -152,7 +156,10 @@ pub fn snapshot_into_with_pin(
             Ok(_) => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    format!("tracked config path '{}' is not a regular file", p.display()),
+                    format!(
+                        "tracked config path '{}' is not a regular file",
+                        p.display()
+                    ),
                 ));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -290,8 +297,7 @@ fn prune_snapshots_with_pin(backups_dir: &Path, keep: usize, pinned: Option<&Pat
         let is_pinned = pinned.is_some_and(|p| {
             p == slot
                 || p.file_name() == slot.file_name()
-                || (pinned_canon.is_some()
-                    && std::fs::canonicalize(&slot).ok() == pinned_canon)
+                || (pinned_canon.is_some() && std::fs::canonicalize(&slot).ok() == pinned_canon)
         });
         if is_pinned {
             continue;
@@ -392,7 +398,8 @@ mod tests {
 
     #[test]
     fn a10_v3_foreign_file_in_snapshot_is_rejected_and_preserved() {
-        let root = std::env::temp_dir().join(format!("rf-backups-a10-foreign-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("rf-backups-a10-foreign-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let data = root.join("data");
         let backups = data.join("backups");
@@ -459,7 +466,8 @@ mod tests {
 
     #[test]
     fn a10_v3_corrupt_manifest_missing_file_and_recovery_preserved_on_reset() {
-        let root = std::env::temp_dir().join(format!("rf-backups-a10-edges-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("rf-backups-a10-edges-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let data = root.join("data");
         let local = root.join("local");

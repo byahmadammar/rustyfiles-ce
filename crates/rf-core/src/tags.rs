@@ -328,8 +328,7 @@ impl TagStore {
     }
 }
 
-fn unreadable_tag_paths()
--> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>> {
+fn unreadable_tag_paths() -> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>> {
     static SET: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<PathBuf>>> =
         std::sync::OnceLock::new();
     SET.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()))

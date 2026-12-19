@@ -167,7 +167,9 @@ pub fn flush_for_shutdown_with_deadline(total_budget: Duration) -> ShutdownFlush
             }
             Err(_) => {
                 report.sync_failures += 1;
-                report.errors.push("shutdown sync hook panicked".to_string());
+                report
+                    .errors
+                    .push("shutdown sync hook panicked".to_string());
             }
         }
     }
@@ -176,7 +178,9 @@ pub fn flush_for_shutdown_with_deadline(total_budget: Duration) -> ShutdownFlush
         if let Some(cb) = guard.as_ref() {
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb())).is_err() {
                 report.sync_failures += 1;
-                report.errors.push("global shutdown flusher panicked".to_string());
+                report
+                    .errors
+                    .push("global shutdown flusher panicked".to_string());
             }
         }
     }

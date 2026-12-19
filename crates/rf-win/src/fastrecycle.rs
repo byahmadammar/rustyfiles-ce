@@ -375,10 +375,19 @@ pub struct VerifiedCopyFileSpec {
 /// Outcome of attempting handle-bound Recycle Bin removal without permanent-delete fallback (A08).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VerifiedRecycleOutcome {
-    Recycled { original: PathBuf, bin_path: PathBuf },
+    Recycled {
+        original: PathBuf,
+        bin_path: PathBuf,
+    },
     NotFound,
-    PreservedConflict { path: PathBuf, reason: String },
-    FailedNoFallback { path: PathBuf, reason: String },
+    PreservedConflict {
+        path: PathBuf,
+        reason: String,
+    },
+    FailedNoFallback {
+        path: PathBuf,
+        reason: String,
+    },
 }
 
 /// Outcome of attempting handle-bound non-recursive removal of an operation-created directory (A08).
@@ -487,11 +496,8 @@ fn try_provision_recycle_bin_dir(dst: &Path) -> bool {
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
     tracker.spare_unrecyclable.store(true, Ordering::Relaxed);
-    let res = crate::fileops::delete_tracked(
-        std::slice::from_ref(&scratch),
-        false,
-        tracker.clone(),
-    );
+    let res =
+        crate::fileops::delete_tracked(std::slice::from_ref(&scratch), false, tracker.clone());
     // Remove only the 0-byte scratch `$R`/`$I` pair reported on `tracker.results`.
     for (_, bin_r) in tracker.results.lock().unwrap().drain(..) {
         let _ = std::fs::remove_file(&bin_r);

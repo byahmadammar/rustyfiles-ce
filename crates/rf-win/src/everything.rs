@@ -5158,13 +5158,7 @@ mod tests {
             ScopeCoverage::Unindexed
         );
         assert_eq!(
-            evaluate_dir_coverage_with(
-                &base,
-                0,
-                &mut q_ipc_err,
-                &mut q_prefix_no,
-                &mut q_exact_no
-            ),
+            evaluate_dir_coverage_with(&base, 0, &mut q_ipc_err, &mut q_prefix_no, &mut q_exact_no),
             ScopeCoverage::Unindexed
         );
 
@@ -5249,7 +5243,10 @@ mod tests {
             o
         }
         fn json_str_arr(items: &[String]) -> String {
-            let inner: Vec<String> = items.iter().map(|s| format!("\"{}\"", json_esc(s))).collect();
+            let inner: Vec<String> = items
+                .iter()
+                .map(|s| format!("\"{}\"", json_esc(s)))
+                .collect();
             format!("[{}]", inner.join(","))
         }
 
@@ -5320,7 +5317,8 @@ mod tests {
                     ev_us.push(t0.elapsed().as_micros() as u64);
                     if iter == 0 {
                         ev_outcome = format!("{out:?}");
-                        ev_hits_sorted = hits.into_iter().map(|h| h.entry.name.to_string()).collect();
+                        ev_hits_sorted =
+                            hits.into_iter().map(|h| h.entry.name.to_string()).collect();
                         ev_hits_sorted.sort();
                         ev_hits_sorted.dedup();
                     }
@@ -5395,23 +5393,24 @@ mod tests {
             }
         }
 
-        let (unidx_outcome, unidx_fallback) = if let Some(u) = unindexed.as_deref().filter(|p| p.is_dir()) {
-            let out = search_stream(
-                "unindexed_probe",
-                Some(u),
-                &SearchFilters::default(),
-                SortKey::Name,
-                false,
-                false,
-                20,
-                &|| false,
-                &mut |_| {},
-            );
-            let fb = out.should_fallback();
-            (format!("{out:?}"), fb)
-        } else {
-            ("skipped".into(), false)
-        };
+        let (unidx_outcome, unidx_fallback) =
+            if let Some(u) = unindexed.as_deref().filter(|p| p.is_dir()) {
+                let out = search_stream(
+                    "unindexed_probe",
+                    Some(u),
+                    &SearchFilters::default(),
+                    SortKey::Name,
+                    false,
+                    false,
+                    20,
+                    &|| false,
+                    &mut |_| {},
+                );
+                let fb = out.should_fallback();
+                (format!("{out:?}"), fb)
+            } else {
+                ("skipped".into(), false)
+            };
 
         // Partial parent coverage check: C:\ should NOT claim Complete when only C:\SandboxLiveBench is indexed.
         let (partial_cov, partial_fallback) = if let Some(peer) = everything_peer() {
@@ -5451,7 +5450,10 @@ mod tests {
             std::env::var("RUSTYFILES_LIVE_EVERYTHING_ROOT")
                 .expect("RUSTYFILES_LIVE_EVERYTHING_ROOT required"),
         );
-        assert!(!is_ready(), "Everything must be stopped for absent-fallback check");
+        assert!(
+            !is_ready(),
+            "Everything must be stopped for absent-fallback check"
+        );
         let out = search_stream(
             "تقرير",
             Some(&root),

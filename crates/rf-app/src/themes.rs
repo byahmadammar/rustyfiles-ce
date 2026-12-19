@@ -148,11 +148,7 @@ pub fn load(folder: &Path, name: &str) -> Theme {
         log::warn!("theme {name}: icons directory failed local-disk validation; skipped");
         return t;
     }
-    for e in std::fs::read_dir(icons_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for e in std::fs::read_dir(icons_dir).into_iter().flatten().flatten() {
         let p = e.path();
         if rf_win::drives::validate_local_disk_path(&p.to_string_lossy()).is_err() {
             log::warn!("theme {name}: skipping non-local icon '{}'", p.display());

@@ -6572,14 +6572,14 @@ fn journal_start_checked(
                 Err(std::sync::TryLockError::WouldBlock) => {
                     if Instant::now() >= deadline {
                         return Err(
-                            "fastcopy journal writer lock busy past shutdown deadline".to_string(),
+                            "fastcopy journal writer lock busy past shutdown deadline".to_string()
                         );
                     }
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(std::sync::TryLockError::Poisoned(_)) => {
                     return Err(
-                        "fastcopy journal writer mutex poisoned during shutdown".to_string(),
+                        "fastcopy journal writer mutex poisoned during shutdown".to_string()
                     );
                 }
             }
@@ -6710,7 +6710,12 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                 }
             }
             "SI" => {
-                if plan_sealed || r.len() != 4 || r[1].is_empty() || r[2].is_empty() || !parse_triple(&r[3]) {
+                if plan_sealed
+                    || r.len() != 4
+                    || r[1].is_empty()
+                    || r[2].is_empty()
+                    || !parse_triple(&r[3])
+                {
                     return Err(format!(
                         "journal '{}' has invalid SI record at {line_no}",
                         path.display()
@@ -8868,7 +8873,8 @@ fn resume_inner(
                 }
                 Err(std::sync::TryLockError::Poisoned(_)) => {
                     return Err(
-                        "resumed fastcopy journal writer mutex poisoned during shutdown".to_string(),
+                        "resumed fastcopy journal writer mutex poisoned during shutdown"
+                            .to_string(),
                     );
                 }
             }

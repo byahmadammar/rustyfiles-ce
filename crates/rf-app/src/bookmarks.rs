@@ -130,7 +130,8 @@ pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
         Err(e) => return Err(e),
         Ok(_) => match rf_core::read_config(path) {
             Ok(txt) => {
-                if serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err()
+                if serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}'))
+                    .is_err()
                 {
                     rf_core::backup_corrupt_checked(path)?;
                 }
@@ -534,8 +535,7 @@ mod tests {
     #[test]
     fn a11_v3_locked_bookmarks_preserved_and_recovered_after_unlock() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir =
-            std::env::temp_dir().join(format!("rf-bookmarks-a11-v3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rf-bookmarks-a11-v3-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bookmarks.json");

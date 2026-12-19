@@ -931,7 +931,12 @@ fn inspect_reparse_target_no_follow(path: &std::path::Path) -> Result<Option<Str
             None,
         )
     }
-    .map_err(|e| format!("FSCTL_GET_REPARSE_POINT failed on '{}': {e}", path.display()))?;
+    .map_err(|e| {
+        format!(
+            "FSCTL_GET_REPARSE_POINT failed on '{}': {e}",
+            path.display()
+        )
+    })?;
     if (returned as usize) < 16 {
         return Err(format!("truncated reparse buffer on '{}'", path.display()));
     }
@@ -957,7 +962,10 @@ fn inspect_reparse_target_no_follow(path: &std::path::Path) -> Result<Option<Str
     let start = base.saturating_add(sub_off);
     let end = start.saturating_add(sub_len);
     if end > returned as usize || (sub_len % 2) != 0 {
-        return Err(format!("invalid reparse target bounds on '{}'", path.display()));
+        return Err(format!(
+            "invalid reparse target bounds on '{}'",
+            path.display()
+        ));
     }
     let u16s: Vec<u16> = buf[start..end]
         .chunks_exact(2)
@@ -966,7 +974,8 @@ fn inspect_reparse_target_no_follow(path: &std::path::Path) -> Result<Option<Str
     let raw_target = String::from_utf16_lossy(&u16s);
     // Normalize NT local target `\??\C:\...` -> `C:\...`; reject `\??\UNC\...` immediately!
     let lower = raw_target.to_ascii_lowercase();
-    if lower.starts_with(r"\??\unc\") || lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\\") {
+    if lower.starts_with(r"\??\unc\") || lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\\")
+    {
         return Err(format!(
             "blocked reparse point redirecting '{}' to remote target '{}'",
             path.display(),
@@ -1188,7 +1197,9 @@ mod local_guard_tests {
         assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 4).is_err());
         assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 0).is_err());
         // Missing/unresolved local resources fail closed!
-        assert!(validate_local_disk_path_with(r"C:\rf-definitely-missing-a14\tool.exe", |_| 3).is_err());
+        assert!(
+            validate_local_disk_path_with(r"C:\rf-definitely-missing-a14\tool.exe", |_| 3).is_err()
+        );
 
         // Real existing local file (both normal and extended-length `\\?\C:\...`) MUST be accepted!
         let tmp = std::env::temp_dir().join(format!("rf-a14-local-{}.tmp", std::process::id()));
@@ -1198,11 +1209,17 @@ mod local_guard_tests {
         let res_ext = validate_local_disk_path_with(&ext, |_| 3);
         let res_rem = validate_local_disk_path_with(&tmp.to_string_lossy(), |_| 2);
         let _ = std::fs::remove_file(&tmp);
-        assert!(res_plain.is_ok(), "plain local file must pass: {res_plain:?}");
+        assert!(
+            res_plain.is_ok(),
+            "plain local file must pass: {res_plain:?}"
+        );
         assert!(
             res_ext.is_ok(),
             "extended-length local drive path must pass: {res_ext:?}"
         );
-        assert!(res_rem.is_ok(), "DRIVE_REMOVABLE local file must pass: {res_rem:?}");
+        assert!(
+            res_rem.is_ok(),
+            "DRIVE_REMOVABLE local file must pass: {res_rem:?}"
+        );
     }
 }

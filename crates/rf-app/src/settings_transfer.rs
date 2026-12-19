@@ -221,9 +221,9 @@ pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), 
                                 *found = Some(format!("{t} ({e})"));
                             }
                         }
-                        toml::Value::Array(a) => a
-                            .iter()
-                            .for_each(|x| scan(key, x, found, post_expansion)),
+                        toml::Value::Array(a) => {
+                            a.iter().for_each(|x| scan(key, x, found, post_expansion))
+                        }
                         toml::Value::Table(sub) => sub
                             .values()
                             .for_each(|x| scan(key, x, found, post_expansion)),

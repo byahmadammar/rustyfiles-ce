@@ -1928,7 +1928,8 @@ pub fn extract_with(
     let _approved = ApprovedGuard(
         JOB_APPROVED_TARGETS.with(|m| m.replace(Some(opts.approved_targets.clone()))),
     );
-    let _rec_dir = RecoveryDirGuard(JOB_RECOVERY_DIR.with(|r| r.replace(opts.recovery_dir.clone())));
+    let _rec_dir =
+        RecoveryDirGuard(JOB_RECOVERY_DIR.with(|r| r.replace(opts.recovery_dir.clone())));
     let _zone = ZoneGuard(SOURCE_ZONE_ID.with(|z| z.replace(read_zone_identifier(archive))));
     match kind {
         Kind::Zip => extract_zip(archive, dest_dir, opts, progress, cancelled),
@@ -2225,7 +2226,9 @@ fn rename_handle_noreplace_win32(file: &fs::File, target: &Path) -> io::Result<(
 fn set_handle_attrs_win32(file: &fs::File, attrs: u32) -> io::Result<()> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle,
+    };
     let basic = FILE_BASIC_INFO {
         CreationTime: 0,
         LastAccessTime: 0,
@@ -2360,7 +2363,10 @@ fn unique_aside_path(wanted: &Path) -> Result<(String, PathBuf)> {
             return Ok((tx_id, cand));
         }
     }
-    anyhow::bail!("Could not allocate unique .rfaside staging path for '{}'", wanted.display())
+    anyhow::bail!(
+        "Could not allocate unique .rfaside staging path for '{}'",
+        wanted.display()
+    )
 }
 
 /// Replaces `old` with `new` using a handle-bound `.rfaside` replace-aside protocol (A09):
@@ -2410,10 +2416,7 @@ pub(crate) fn put_over_with_recovery(
         let mut part_info = BY_HANDLE_FILE_INFORMATION::default();
         unsafe { GetFileInformationByHandle(HANDLE(part_handle.as_raw_handle()), &mut part_info) }
             .map_err(|e| {
-                anyhow::anyhow!(
-                    "Cannot inspect staged replacement '{}': {e}",
-                    new.display()
-                )
+                anyhow::anyhow!("Cannot inspect staged replacement '{}': {e}", new.display())
             })?;
         if (part_info.dwFileAttributes
             & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0))
@@ -2449,7 +2452,8 @@ pub(crate) fn put_over_with_recovery(
                 }
                 // No pre-existing target and no prior identity approval: publish strictly non-replacing.
                 return rename_handle_noreplace_win32(&part_handle, old).with_context(|| {
-                    crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+                    crate::tr::tr("Yazılamadı: {path}")
+                        .replace("{path}", &old.display().to_string())
                 });
             }
             Err(e) => {
@@ -2830,8 +2834,11 @@ pub fn recover_archive_replacements_in_dir(rec_dir: &Path) -> ArchiveRecoveryOut
                     match wanted_id_res {
                         Ok(None) => {
                             // `wanted` is absent: roll `aside` back non-replacing & restore original attrs!
-                            if let Err(e) = inject_archive_fault(ArchiveReplaceFault::DuringRecoveryMove)
-                                .and_then(|()| rename_handle_noreplace_win32(&aside_file, &wanted))
+                            if let Err(e) =
+                                inject_archive_fault(ArchiveReplaceFault::DuringRecoveryMove)
+                                    .and_then(|()| {
+                                        rename_handle_noreplace_win32(&aside_file, &wanted)
+                                    })
                             {
                                 out.errors.push(format!(
                                     "failed restoring '{}' -> '{}': {e}; record retained",
@@ -2855,7 +2862,10 @@ pub fn recover_archive_replacements_in_dir(rec_dir: &Path) -> ArchiveRecoveryOut
                             match fs::remove_file(&rec_path) {
                                 Ok(()) => out.restored += 1,
                                 Err(e) => {
-                                    out.errors.push(format!("failed removing '{}': {e}", rec_path.display()));
+                                    out.errors.push(format!(
+                                        "failed removing '{}': {e}",
+                                        rec_path.display()
+                                    ));
                                     out.retained_records += 1;
                                 }
                             }
@@ -2880,7 +2890,10 @@ pub fn recover_archive_replacements_in_dir(rec_dir: &Path) -> ArchiveRecoveryOut
                             match fs::remove_file(&rec_path) {
                                 Ok(()) => out.cleaned_superseded += 1,
                                 Err(e) => {
-                                    out.errors.push(format!("failed removing '{}': {e}", rec_path.display()));
+                                    out.errors.push(format!(
+                                        "failed removing '{}': {e}",
+                                        rec_path.display()
+                                    ));
                                     out.retained_records += 1;
                                 }
                             }
@@ -2942,7 +2955,7 @@ fn extract_aside(
     };
     let res = extract_with(archive, &work, opts, progress, cancelled).and_then(|mut stats| {
         let res = place_work(&work, archive, into, place, opts, ask, &mut stats.renamed);
-    let result = res?;
+        let result = res?;
         Ok((stats, result))
     });
     // stopped: where the result belongs is known only at the end, so what was written goes to the archive's own folder
@@ -7353,14 +7366,17 @@ mod a09_v3_tests {
                     Ok(())
                 }
             })));
-            let err =
-                put_over_with_recovery(&part, &orig, Some(orig_id), Some(&rec), Some(&warns))
-                    .unwrap_err();
+            let err = put_over_with_recovery(&part, &orig, Some(orig_id), Some(&rec), Some(&warns))
+                .unwrap_err();
             set_fault(None);
             assert!(err.to_string().contains("original restored"), "{err}");
             assert_eq!(fs::read(&orig).unwrap(), b"ORIGINAL-RO-HIDDEN");
             let after_attrs = attrs_of(&orig);
-            assert_ne!(after_attrs & RO, 0, "READONLY must be restored: {after_attrs:#x}");
+            assert_ne!(
+                after_attrs & RO,
+                0,
+                "READONLY must be restored: {after_attrs:#x}"
+            );
             assert_ne!(
                 after_attrs & HIDDEN,
                 0,
@@ -7431,9 +7447,7 @@ mod a09_v3_tests {
         let vanished = root.join("vanished.txt");
         let vp = root.join(".v.rfpart");
         fs::write(&vp, b"X").unwrap();
-        assert!(
-            put_over_with_recovery(&vp, &vanished, Some((1, 2, 3)), Some(&rec), None).is_err()
-        );
+        assert!(put_over_with_recovery(&vp, &vanished, Some((1, 2, 3)), Some(&rec), None).is_err());
         assert!(!vanished.exists());
 
         // 5. Concurrent job-scoped metadata warning isolation (zero cross-job leakage!).

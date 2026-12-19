@@ -1050,7 +1050,10 @@ pub fn upload_file_handle_hashed_with_cancel(
             .map_or(0, |d| d.as_nanos());
         let stage = join(
             parent,
-            &format!(".{leaf}.rfstage-{}-{ts:x}-{nonce:x}.part", std::process::id()),
+            &format!(
+                ".{leaf}.rfstage-{}-{ts:x}-{nonce:x}.part",
+                std::process::id()
+            ),
         );
 
         let mut reader = f_ro;
@@ -1096,7 +1099,9 @@ pub fn upload_file_handle_hashed_with_cancel(
                 Ok(()) => primary,
                 Err(ce) => std::io::Error::new(
                     primary.kind(),
-                    format!("{primary} (additionally failed cleaning remote stage '{stage}': {ce})"),
+                    format!(
+                        "{primary} (additionally failed cleaning remote stage '{stage}': {ce})"
+                    ),
                 ),
             }
         };
@@ -1226,7 +1231,10 @@ async fn put(sftp: &SftpSession, local: &Path, remote: String) -> std::io::Resul
     };
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let stage = join(parent, &format!(".{leaf}.rfstage-{}-{nonce:x}.part", std::process::id()));
+    let stage = join(
+        parent,
+        &format!(".{leaf}.rfstage-{}-{nonce:x}.part", std::process::id()),
+    );
     let mut from = std::fs::File::open(local)?;
     let mut to = sftp
         .open_with_flags(

@@ -795,7 +795,8 @@ pub fn capture_file_artifact_from_handle(
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
         .map_err(|e| std::io::Error::other(format!("GetFileInformationByHandle failed: {e}")))?;
-    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0
+    {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "destination handle is not a plain file",
@@ -1112,8 +1113,10 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         c: Ref<IShellItem>,
     ) -> windows_core::Result<()> {
         if hr.is_ok()
-            && let (Some(src), Some(dst)) =
-                (i.as_ref().and_then(item_path), c.as_ref().and_then(item_path))
+            && let (Some(src), Some(dst)) = (
+                i.as_ref().and_then(item_path),
+                c.as_ref().and_then(item_path),
+            )
         {
             // Shell fallback (`IFileOperation`): capture exact item identity at completion time
             // without ever scanning destination trees post-copy (A08).

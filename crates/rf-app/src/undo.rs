@@ -179,7 +179,9 @@ pub(crate) fn execute_verified_copy_undo(
     stamps: &[CopiedItemStamp],
     cancel: &std::sync::atomic::AtomicBool,
     recycle_override: Option<
-        &dyn Fn(&rf_win::fastrecycle::VerifiedCopyFileSpec) -> rf_win::fastrecycle::VerifiedRecycleOutcome,
+        &dyn Fn(
+            &rf_win::fastrecycle::VerifiedCopyFileSpec,
+        ) -> rf_win::fastrecycle::VerifiedRecycleOutcome,
     >,
 ) -> (usize, Vec<(PathBuf, String)>, Vec<CopiedItemStamp>, bool) {
     let mut file_stamps = Vec::new();
@@ -1285,19 +1287,28 @@ mod a07_a08_v3_tests {
 
         let bin_clone = bin.clone();
         let cancel = AtomicBool::new(false);
-        let (recycled, preserved, retryable, was_cancelled) =
-            execute_verified_copy_undo(&stamps, &cancel, Some(&move |spec| {
+        let (recycled, preserved, retryable, was_cancelled) = execute_verified_copy_undo(
+            &stamps,
+            &cancel,
+            Some(&move |spec| {
                 rf_win::fastrecycle::recycle_verified_file_to_bin_dir(spec, &bin_clone, false)
-            }));
+            }),
+        );
         drop(_lock);
 
         assert!(!was_cancelled);
         assert_eq!(recycled, 1, "only untouched owned.txt should recycle");
         assert!(!owned.exists());
-        assert!(unrelated_added.is_file(), "unrelated concurrent file untouched");
+        assert!(
+            unrelated_added.is_file(),
+            "unrelated concurrent file untouched"
+        );
         assert!(overwritten.is_file(), "overwritten target preserved");
         assert!(locked.is_file(), "locked file preserved");
-        assert!(same_size_mtime.is_file(), "same-size mtime-preserved edit kept");
+        assert!(
+            same_size_mtime.is_file(),
+            "same-size mtime-preserved edit kept"
+        );
         assert!(replaced.is_file(), "replaced inode kept");
         assert!(dir.is_dir(), "non-empty dir preserved atomically");
         assert!(
@@ -1313,15 +1324,20 @@ mod a07_a08_v3_tests {
         let (r2, p2, retry2, _) = execute_verified_copy_undo(
             &fail_stamps,
             &AtomicBool::new(false),
-            Some(&|spec| rf_win::fastrecycle::VerifiedRecycleOutcome::FailedNoFallback {
-                path: spec.dst.clone(),
-                reason: "simulated bin failure".into(),
-            }),
+            Some(
+                &|spec| rf_win::fastrecycle::VerifiedRecycleOutcome::FailedNoFallback {
+                    path: spec.dst.clone(),
+                    reason: "simulated bin failure".into(),
+                },
+            ),
         );
         assert_eq!(r2, 0);
         assert_eq!(p2.len(), 1);
         assert_eq!(retry2.len(), 1);
-        assert!(fail_file.is_file(), "failed recycle MUST NEVER permanently delete");
+        assert!(
+            fail_file.is_file(),
+            "failed recycle MUST NEVER permanently delete"
+        );
 
         // Cancellation stops immediately and keeps remaining stamps retryable.
         let c1 = dir.join("c1.txt");
@@ -1355,7 +1371,10 @@ mod a07_a08_v3_tests {
             }),
         );
         assert_eq!(rbig, 520, "all 520 owned files recycled: {pbig:?}");
-        assert!(user_extra.is_file(), "extra user file untouched in large batch");
+        assert!(
+            user_extra.is_file(),
+            "extra user file untouched in large batch"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
