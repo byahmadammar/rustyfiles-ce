@@ -88,9 +88,13 @@ fn debug_stack() {
 /// loader maps and starts each of them before `main` runs, in every process of it. That was 12 of the 59 ms and a third of the CPU of
 /// a start that only hands a folder to the running window and ends: most of those libraries are first used by the window itself, in
 /// the process that stays. Only what the loader needs anyway (kernel32, ntdll) and what every early step calls (advapi32 for the
-/// registry, user32, the random numbers of std) stays out of the list.
+/// registry, user32, the random numbers of std) stays out of the list. DirectLook gets the same list: it also hands messages over to a
+/// running copy, and without `/DELAYLOAD` a static import of `mfplat.dll` stops `directlook.exe` before `main` on Windows N and KN
+/// editions without the Media Feature Pack.
 fn delay_load() {
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
         return;
     }
     const LIBRARIES: &[&str] = &[
@@ -99,9 +103,11 @@ fn delay_load() {
         "dwmapi", "dcomp", "dxgi", "d3d11", "dwrite", "pdh", "iphlpapi", "dxva2", "psapi", "wlanapi", "mpr", "powrprof", "d3dcompiler_47", "propsys",
         "oleacc", "mfplat", "setupapi", "cfgmgr32", "mf", "mfreadwrite", "wininet", "crypt32", "wintrust", "winhttp", "rstrtmgr", "secur32",
     ];
-    println!("cargo:rustc-link-arg-bin=rustyfiles=delayimp.lib");
-    for dll in LIBRARIES {
-        println!("cargo:rustc-link-arg-bin=rustyfiles=/DELAYLOAD:{dll}.dll");
+    for bin in ["rustyfiles", "directlook"] {
+        println!("cargo:rustc-link-arg-bin={bin}=delayimp.lib");
+        for dll in LIBRARIES {
+            println!("cargo:rustc-link-arg-bin={bin}=/DELAYLOAD:{dll}.dll");
+        }
     }
 }
 
