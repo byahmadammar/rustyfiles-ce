@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **Standalone Flagship Portable Repository Now Live — [`byahmadammar/aegisfiles`](https://github.com/byahmadammar/aegisfiles)**
+> - **English:** Looking for the standalone crash-hardened Portable edition? Download [**AegisFiles `v1.3.1`**](https://github.com/byahmadammar/aegisfiles/releases/latest) from the dedicated repository [**`byahmadammar/aegisfiles`**](https://github.com/byahmadammar/aegisfiles) (includes 1-line PowerShell SHA-256 verification and Scoop manifest). This fork repository (`rustyfiles-ce`) remains active for upstream PR staging and branch history.
+> - **العربية:** للحصول على النسخة المحمولة المستقلة والمُحصَّنة، تفضّل بزيارة المستودع الرئيسي الجديد [**AegisFiles (`byahmadammar/aegisfiles`)**](https://github.com/byahmadammar/aegisfiles) وتحميل الإصدار المستقر [**`AegisFiles v1.3.1`**](https://github.com/byahmadammar/aegisfiles/releases/latest).
+
 # RustyFiles Community Enhanced (`rustyfiles-ce` `v1.3.1-ce.1` — Hardened Stable Portable Edition)
 
 > **Independent, Unofficial MIT-Licensed Community Fork (Unsigned Windows x64 Hardened Stable Portable Edition)**  
